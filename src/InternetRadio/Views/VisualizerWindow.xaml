@@ -37,8 +37,12 @@
         </Style>
     </Window.Resources>
 
-    <Grid x:Name="Root" MouseMove="Root_MouseMove" MouseLeftButtonDown="Root_MouseLeftButtonDown">
+    <Grid x:Name="Root" MouseMove="Root_MouseMove" MouseLeftButtonDown="Root_MouseLeftButtonDown"
+          PreviewMouseWheel="Root_PreviewMouseWheel">
         <controls:VisualizerView x:Name="Vis" Stretch="UniformToFill" />
+
+        <!-- The song's lyrics, while they're on (Y): scrolled with the wheel or by dragging -->
+        <controls:LyricsPanel x:Name="Lyrics" TextSize="26" ColumnWidth="820" TopRoom="110" Visibility="Collapsed" />
 
         <Grid x:Name="Overlay">
             <!-- Top: preset, close -->
@@ -59,6 +63,8 @@
                         ToolTip="Next preset (→)" Click="NextPreset_Click" />
                 <Button DockPanel.Dock="Right" Style="{StaticResource Glass}" Margin="0,0,8,0" Content="&#xE892;"
                         ToolTip="Previous preset (←)" Click="PrevPreset_Click" />
+                <Button x:Name="LyricsButton" DockPanel.Dock="Right" Style="{StaticResource Glass}" Margin="0,0,18,0"
+                        Content="&#xE90B;" Click="Lyrics_Click" AutomationProperties.Name="Lyrics" />
                 <StackPanel VerticalAlignment="Center" Margin="0,0,20,0">
                     <TextBlock x:Name="PresetText" Foreground="#E6FFFFFF" FontSize="15" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis" />

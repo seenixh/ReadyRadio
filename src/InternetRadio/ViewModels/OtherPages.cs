@@ -388,6 +388,7 @@ public sealed class RecordingsPageViewModel : ObservableObject
         RefreshSchedules();
 
         Recorder.Finished += (_, _) => Refresh();
+        Recorder.Erased += (_, _) => Refresh();
         Recorder.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(StreamRecorder.IsRecording)) Refresh();
@@ -908,6 +909,16 @@ public sealed class SettingsPageViewModel : ObservableObject
             Shell.Open(AppPaths.PresetsDir);
         });
         PickTextColorCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenTextColor(app.MainWindow));
+        PickLyricsColorCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenLyricsColor(app.MainWindow, background: false));
+        PickLyricsBackgroundCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenLyricsColor(app.MainWindow, background: true));
+        // The radio's Lyrics menu and keys change the same settings
+        app.Lyrics.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(LyricsService.OnArt) or nameof(LyricsService.OnVisualizer) or nameof(LyricsService.InPanel)
+                or nameof(LyricsService.Side) or nameof(LyricsService.Shown)) SyncLyrics();
+        };
+        app.Lyrics.StyleChanged += (_, _) => SyncLyrics();
+        SyncLyrics();
         PickSpectrumColorsCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenBarColors(app.MainWindow, SpectrumLookKey));
         PickSpectrumBackgroundCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenBackground(app.MainWindow, SpectrumLookKey));
         // The analyzer's Colors key and the radio's menu change the same settings
@@ -1140,6 +1151,37 @@ public sealed class SettingsPageViewModel : ObservableObject
         }
     }
 
+    /// <summary>Whether the visualizer plays behind the analyzer's bars, while the radio plays.</summary>
+    public bool SpectrumVisualizer
+    {
+        get => S.SpectrumVisualizer;
+        set
+        {
+            S.SpectrumVisualizer = value;
+            Save();
+            _app.RefreshWidgetLayout();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>How strongly the visualizer shows behind the analyzer's bars, in percent (10 to 100).</summary>
+    public double SpectrumVisualizerOpacity
+    {
+        get => Math.Round(S.SpectrumVisualizerOpacity * 100);
+        set
+        {
+            double v = Math.Clamp(Math.Round(value) / 100, 0.1, 1);
+            if (Math.Abs(v - S.SpectrumVisualizerOpacity) < 0.001) return;
+            S.SpectrumVisualizerOpacity = v;
+            Save();
+            _app.RefreshWidgetLayout();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SpectrumVisualizerOpacityText));
+        }
+    }
+
+    public string SpectrumVisualizerOpacityText => $"{Math.Round(S.SpectrumVisualizerOpacity * 100)}%";
+
     public IReadOnlyList<FilterOption> SpectrumLooks { get; } =
         Controls.SpectrumDeck.Looks.Select(o => new FilterOption(o.Name, o.Key)).ToList();
 
@@ -1281,6 +1323,198 @@ public sealed class SettingsPageViewModel : ObservableObject
             S.AlbumArtLookup = value;
             Save();
             _app.AlbumArt.Refresh();
+            _app.Lyrics.Refresh();
+        }
+    }
+
+    // ---- Lyrics
+
+    /// <summary>
+    /// Where the modern radio's screen shows the lyrics (but for over the visualizer): nowhere, over the album art,
+    /// in the album art's place on the left or in the controls' place on the right. One of them, as on the menu.
+    /// </summary>
+    public IReadOnlyList<FilterOption> LyricsScreenPlaces { get; } = new[]
+    {
+        new FilterOption("Not on the album art or the controls", ""),
+        new FilterOption("Over the album art", "Art"),
+        new FilterOption("Left: in place of the album art", Services.LyricsService.Left),
+        new FilterOption("Right: in place of the controls", Services.LyricsService.Right),
+    };
+
+    /// <summary>Show lyrics: off hides them everywhere; the places below keep their choices, grayed out, for when it's back on.</summary>
+    public bool LyricsShown
+    {
+        get => _app.Lyrics.Shown;
+        set => _app.Lyrics.Show(value);
+    }
+
+    // The places show what's chosen even while Show lyrics is off (they're grayed out then)
+    public FilterOption? SelectedLyricsScreenPlace
+    {
+        get => LyricsScreenPlaces.FirstOrDefault(o => o.Value == (S.LyricsSide is Services.LyricsService.Left or Services.LyricsService.Right
+            ? S.LyricsSide : S.LyricsOnArt ? "Art" : ""));
+        set
+        {
+            if (value?.Value == null) return;
+            var lyrics = _app.Lyrics;
+            if (value.Value == "Art") lyrics.OnArt = true;
+            else if (value.Value == "")
+            {
+                lyrics.Side = null;
+                lyrics.OnArt = false;
+            }
+            else lyrics.Side = value.Value;
+        }
+    }
+
+    public bool LyricsOnVisualizer
+    {
+        get => S.LyricsOnVisualizer;
+        set => _app.Lyrics.OnVisualizer = value;
+    }
+
+    public bool LyricsUnit
+    {
+        get => S.LyricsUnit;
+        set => _app.Lyrics.InPanel = value;
+    }
+
+    public bool LyricsAutoScroll
+    {
+        get => S.LyricsAutoScroll;
+        set
+        {
+            if (S.LyricsAutoScroll != value) _app.Lyrics.ChangeStyle(x => x.LyricsAutoScroll = value);
+        }
+    }
+
+    public IReadOnlyList<FilterOption> LyricsSpeeds { get; } =
+        Views.WidgetMenu.LyricsSpeeds.Select(x => new FilterOption(x.Speed == 0 ? "Keep pace with the song" : $"{x.Name} ({x.Speed:0} lines a minute)",
+            x.Speed.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+
+    public FilterOption? SelectedLyricsSpeed
+    {
+        get => LyricsSpeeds.FirstOrDefault(o => Math.Abs(double.Parse(o.Value!, System.Globalization.CultureInfo.InvariantCulture) - S.LyricsScrollSpeed) < 0.01)
+            ?? LyricsSpeeds[0];
+        set
+        {
+            if (value?.Value == null) return;
+            double speed = double.Parse(value.Value, System.Globalization.CultureInfo.InvariantCulture);
+            if (Math.Abs(speed - S.LyricsScrollSpeed) >= 0.01) _app.Lyrics.ChangeStyle(x => x.LyricsScrollSpeed = speed);
+        }
+    }
+
+    public IReadOnlyList<FilterOption> LyricsSizes { get; } =
+        Views.WidgetMenu.LyricsSizes.Select(x => new FilterOption(x.Name, x.Size.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+
+    public FilterOption? SelectedLyricsSize
+    {
+        get => LyricsSizes.FirstOrDefault(o => Math.Abs(double.Parse(o.Value!, System.Globalization.CultureInfo.InvariantCulture) - S.LyricsSize) < 0.01)
+            ?? LyricsSizes[1];
+        set
+        {
+            if (value?.Value == null) return;
+            double size = double.Parse(value.Value, System.Globalization.CultureInfo.InvariantCulture);
+            if (Math.Abs(size - S.LyricsSize) >= 0.01) _app.Lyrics.ChangeStyle(x => x.LyricsSize = size);
+        }
+    }
+
+    private List<FilterOption>? _lyricsFonts;
+
+    /// <summary>The app's own font, then every font on this PC (read when the list is first opened).</summary>
+    public IReadOnlyList<FilterOption> LyricsFonts => _lyricsFonts ??=
+        new[] { new FilterOption("Segoe UI (the radio's own)", "") }
+            .Concat(System.Windows.Media.Fonts.SystemFontFamilies.Select(f => f.Source).Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).Select(n => new FilterOption(n, n)))
+            .ToList();
+
+    public FilterOption? SelectedLyricsFont
+    {
+        get => LyricsFonts.FirstOrDefault(o => string.Equals(o.Value, S.LyricsFont ?? "", StringComparison.OrdinalIgnoreCase)) ?? LyricsFonts[0];
+        set
+        {
+            if (value?.Value == null) return;
+            string? font = value.Value.Length == 0 ? null : value.Value;
+            if (!string.Equals(font, S.LyricsFont, StringComparison.OrdinalIgnoreCase)) _app.Lyrics.ChangeStyle(x => x.LyricsFont = font);
+        }
+    }
+
+    private static readonly FilterOption[] LyricsColorChoices =
+        new[] { new FilterOption("White", ""), new FilterOption("Album color", LyricsService.AlbumColor) }
+            .Concat(Controls.RadioText.Presets.Where(p => p.Name != "White").Select(p => new FilterOption(p.Name, Controls.RadioText.ToHex(p.Color))))
+            .ToArray();
+
+    private static readonly FilterOption[] LyricsBackgroundChoices =
+        new[] { new FilterOption("Black", ""), new FilterOption("Album color", LyricsService.AlbumColor) }
+            .Concat(Views.ColorWheelWindow.LyricsBackgrounds.Skip(1).Select(p => new FilterOption(p.Name, Controls.RadioText.ToHex(p.Color))))
+            .ToArray();
+
+    private readonly ObservableCollection<FilterOption> _lyricsColors = new(LyricsColorChoices);
+    private readonly ObservableCollection<FilterOption> _lyricsBackgrounds = new(LyricsBackgroundChoices);
+
+    public IReadOnlyList<FilterOption> LyricsColors => _lyricsColors;
+    public IReadOnlyList<FilterOption> LyricsBackgrounds => _lyricsBackgrounds;
+
+    public FilterOption? SelectedLyricsColor
+    {
+        get => _lyricsColors.FirstOrDefault(o => o.Value == (S.LyricsColor ?? "")) ?? _lyricsColors[0];
+        set
+        {
+            if (value?.Value == null || value.Value == (S.LyricsColor ?? "")) return;
+            _app.Lyrics.ChangeStyle(x => x.LyricsColor = value.Value.Length == 0 ? null : value.Value);
+        }
+    }
+
+    public FilterOption? SelectedLyricsBackground
+    {
+        get => _lyricsBackgrounds.FirstOrDefault(o => o.Value == (S.LyricsBackground ?? "")) ?? _lyricsBackgrounds[0];
+        set
+        {
+            if (value?.Value == null || value.Value == (S.LyricsBackground ?? "")) return;
+            _app.Lyrics.ChangeStyle(x =>
+            {
+                x.LyricsBackground = value.Value.Length == 0 ? null : value.Value;
+                if (x.LyricsBackgroundOpacity < 0.05) x.LyricsBackgroundOpacity = 0.6;
+            });
+        }
+    }
+
+    public ICommand PickLyricsColorCommand { get; }
+    public ICommand PickLyricsBackgroundCommand { get; }
+
+    /// <summary>How strongly the color behind the lyrics covers what's under them, in percent.</summary>
+    public double LyricsBackgroundOpacity
+    {
+        get => Math.Round(S.LyricsBackgroundOpacity * 100);
+        set
+        {
+            double v = Math.Clamp(Math.Round(value) / 100, 0, 1);
+            if (Math.Abs(v - S.LyricsBackgroundOpacity) < 0.001) return;
+            _app.Lyrics.ChangeStyle(x => x.LyricsBackgroundOpacity = v);
+        }
+    }
+
+    public string LyricsBackgroundOpacityText => S.LyricsBackgroundOpacity < 0.005 ? "None" : $"{S.LyricsBackgroundOpacity * 100:0}%";
+
+    /// <summary>Everything about the lyrics shows what it's set to now, after a change here or on the radio.</summary>
+    private void SyncLyrics()
+    {
+        // A color from the wheel is listed too, so it's clear it's the one in use
+        Keep(_lyricsColors, LyricsColorChoices.Length, S.LyricsColor);
+        Keep(_lyricsBackgrounds, LyricsBackgroundChoices.Length, S.LyricsBackground);
+        foreach (var name in new[]
+                 {
+                     nameof(LyricsShown), nameof(SelectedLyricsScreenPlace), nameof(LyricsOnVisualizer), nameof(LyricsUnit), nameof(LyricsAutoScroll), nameof(SelectedLyricsSpeed),
+                     nameof(SelectedLyricsSize), nameof(SelectedLyricsFont), nameof(SelectedLyricsColor), nameof(SelectedLyricsBackground),
+                     nameof(LyricsBackgroundOpacity), nameof(LyricsBackgroundOpacityText),
+                 })
+            OnPropertyChanged(name);
+
+        static void Keep(ObservableCollection<FilterOption> list, int fixedCount, string? spec)
+        {
+            if (spec != null && !list.Any(o => o.Value == spec)) list.Add(new FilterOption($"Your color ({spec})", spec));
+            for (int i = list.Count - 1; i >= fixedCount; i--)
+                if (list[i].Value != spec) list.RemoveAt(i);
         }
     }
 
@@ -1487,6 +1721,12 @@ public sealed class SettingsPageViewModel : ObservableObject
     {
         get => S.WidgetWxKey;
         set { S.WidgetWxKey = value; Save(); _app.RefreshWidgetLayout(); }
+    }
+
+    public bool WeatherReportOnScreen
+    {
+        get => S.WeatherReportOnScreen;
+        set { S.WeatherReportOnScreen = value; Save(); _app.RefreshWidgetLayout(); }
     }
 
     // ---- weather alerts

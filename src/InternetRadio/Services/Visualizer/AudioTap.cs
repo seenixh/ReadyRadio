@@ -138,6 +138,15 @@ internal sealed class AudioTap : IDisposable
         }
     }
 
+    /// <summary>How many stereo frames have come in altogether, to tell whether anything new has arrived.</summary>
+    public long TotalFrames
+    {
+        get
+        {
+            lock (_lock) return _totalFrames;
+        }
+    }
+
     /// <summary>
     /// Copies the newest <paramref name="frames"/> stereo frames into <paramref name="dest"/> without using them up,
     /// and returns how many frames have come in altogether (so a caller can tell whether anything new arrived).

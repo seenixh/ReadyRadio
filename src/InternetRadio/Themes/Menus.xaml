@@ -198,6 +198,64 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
+    <!--
+        A small choice inside a row, such as the lyrics' Left and Right: a check before its name while it's chosen.
+        Its row doesn't highlight on its own; the chip under the mouse does.
+    -->
+    <Style x:Key="MenuChip" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{DynamicResource ContextMenuForeground}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Margin" Value="2,0,0,0" />
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Chip" CornerRadius="4" Padding="7,3,9,3" Background="Transparent">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{DynamicResource IconFont}" FontSize="12" FontWeight="Normal"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,1,5,0"
+                                       VerticalAlignment="Center" Visibility="Collapsed" />
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chip" Property="Background" Value="{DynamicResource MenuBarItemBackgroundSelected}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A row of chips: like a heading, it doesn't highlight or close the menu itself -->
+    <Style x:Key="MenuChipRow" TargetType="MenuItem">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="StaysOpenOnClick" Value="True" />
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid MinHeight="{DynamicResource MenuRowHeight}" Background="Transparent">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="32" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}"
+                                   FontFamily="{DynamicResource IconFont}" FontSize="14" Opacity="0.85"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" Margin="0,2,8,2" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style TargetType="MenuItem">
         <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="VerticalContentAlignment" Value="Center" />

@@ -38,8 +38,17 @@ public partial class ColorWheelWindow : Window
     private readonly string? _vuLook;
     private readonly VuPart _vuPart;
 
+    // The lyrics' colors: whether the wheel sets their background (or their words), and the setting it had, which
+    // Cancel puts back
+    private readonly bool? _lyricsBackground;
+    private readonly string? _lyricsWas;
+    private readonly double _opacityWas;
+
     /// <summary>The wheel sets a color for a unit (the analyzer or the VU meters), not the radio's text.</summary>
     private bool ForUnit => _look != null || _vuLook != null;
+
+    /// <summary>The wheel sets a color for the lyrics: their words, or (<see cref="_lyricsBackground"/>) what's behind them.</summary>
+    private bool ForLyrics => _lyricsBackground != null;
 
     /// <summary>For the radio's text.</summary>
     private ColorWheelWindow(Color start)
@@ -146,6 +155,104 @@ public partial class ColorWheelWindow : Window
         Closed += (_, _) => VuMeterDeck.PreviewColor(part, null, null);
     }
 
+    /// <summary>For the lyrics' words, or the color behind them, starting from <paramref name="start"/>.</summary>
+    private ColorWheelWindow(bool background, Color start)
+    {
+        InitializeComponent();
+        _lyricsBackground = background;
+        var s = App.Instance.Settings.Current;
+        _lyricsWas = background ? s.LyricsBackground : s.LyricsColor;
+        _opacityWas = s.LyricsBackgroundOpacity;
+        const string HowTo = "Go around the wheel for the color and toward the middle for paler shades. The slider sets how bright it is";
+        (Title, Heading.Text, Explain.Text) = background
+            ? ("Lyrics background", "Pick a color behind the lyrics",
+               $"{HowTo}; the darker it is, the easier light words are to read. How strongly it covers what's under the words is " +
+               "set with the background's opacity, in the Lyrics menu or in Settings. The lyrics show it as you pick.")
+            : ("Lyrics color", "Pick a color for the lyrics", $"{HowTo}. The lyrics show it as you pick.");
+        SampleHeading.Text = "On the lyrics";
+        SampleContext.Text = "Artist – Song";
+        SampleTitle.Text = "A line of the song";
+        SampleTitle.FontSize = 17;
+        SampleLine.Text = "and the line after it";
+        foreach (var line in new[] { SampleContext, SampleTitle, SampleLine }) line.HorizontalAlignment = HorizontalAlignment.Center;
+        if (!string.IsNullOrWhiteSpace(s.LyricsFont))
+            foreach (var line in new[] { SampleContext, SampleTitle, SampleLine }) line.FontFamily = new FontFamily(s.LyricsFont);
+        if (background) Brightness.Minimum = 0; // backgrounds are often nearly black
+        Begin(start, background ? LyricsBackgrounds : RadioText.Presets);
+        // Closed without choosing: the lyrics go back to the color they had
+        Closed += (_, _) =>
+        {
+            if (_used) return;
+            App.Instance.Lyrics.ChangeStyle(x =>
+            {
+                if (background)
+                {
+                    x.LyricsBackground = _lyricsWas;
+                    x.LyricsBackgroundOpacity = _opacityWas;
+                }
+                else x.LyricsColor = _lyricsWas;
+            });
+        };
+    }
+
+    /// <summary>Ready-made colors to go behind the lyrics.</summary>
+    public static IReadOnlyList<(string Name, Color Color)> LyricsBackgrounds { get; } = new[]
+    {
+        ("Black", Colors.Black),
+        ("Charcoal", Color.FromRgb(0x2A, 0x2A, 0x30)),
+        ("Midnight blue", Color.FromRgb(0x0E, 0x1A, 0x3A)),
+        ("Plum", Color.FromRgb(0x2E, 0x18, 0x38)),
+        ("Wine", Color.FromRgb(0x3A, 0x0E, 0x16)),
+        ("Forest", Color.FromRgb(0x0E, 0x2A, 0x1C)),
+        ("Cream", Color.FromRgb(0xF3, 0xE9, 0xD2)),
+    };
+
+    /// <summary>Opens the wheel for the lyrics' words, or the color behind them, starting from the one they have.</summary>
+    public static void OpenLyricsColor(Window? owner, bool background)
+    {
+        // It starts from the color the lyrics show now (the cover's color as shaded for them, when that's chosen)
+        var s = App.Instance.Settings.Current;
+        var (text, back) = LyricsPanel.ColorsFor(s.LyricsColor, s.LyricsBackground, s.LyricsBackgroundOpacity, App.Instance.AlbumArt.Accent);
+        Show(new ColorWheelWindow(background, background ? back : text), owner);
+    }
+
+    /// <summary>Gives the lyrics a color; kept only when <paramref name="save"/>, otherwise shown for now.</summary>
+    private void SetLyricsColor(string? spec, bool save)
+    {
+        var lyrics = App.Instance.Lyrics;
+        bool background = _lyricsBackground == true;
+        void Change(Models.AppSettings s)
+        {
+            if (background)
+            {
+                s.LyricsBackground = spec;
+                // A color with nothing of it showing would look like no change at all
+                if (s.LyricsBackgroundOpacity < 0.05) s.LyricsBackgroundOpacity = 0.6;
+            }
+            else s.LyricsColor = spec;
+        }
+        if (save) lyrics.ChangeStyle(Change);
+        else lyrics.PreviewStyle(Change);
+    }
+
+    /// <summary>The sample shows the words in their color on what's behind them, as the lyrics will.</summary>
+    private void ShowLyricsSample(Color color)
+    {
+        var s = App.Instance.Settings.Current;
+        bool background = _lyricsBackground == true;
+        double opacity = background && s.LyricsBackgroundOpacity < 0.05 ? 0.6 : s.LyricsBackgroundOpacity;
+        string hex = RadioText.ToHex(color);
+        var (words, back) = LyricsPanel.ColorsFor(background ? s.LyricsColor : hex, background ? hex : s.LyricsBackground, opacity,
+            App.Instance.AlbumArt.Accent);
+        // Behind the band, something dark (the visualizer, the art or the panel's black window)
+        var under = Color.FromRgb(0x16, 0x16, 0x1C);
+        TextSample.Background = new SolidColorBrush(Color.FromRgb(
+            (byte)(under.R + (back.R - under.R) * opacity), (byte)(under.G + (back.G - under.G) * opacity), (byte)(under.B + (back.B - under.B) * opacity)));
+        SampleContext.Foreground = new SolidColorBrush(RadioText.WithAlpha(words, 0x99));
+        SampleTitle.Foreground = new SolidColorBrush(RadioText.WithAlpha(words, 0xFF));
+        SampleLine.Foreground = new SolidColorBrush(RadioText.WithAlpha(words, 0xEB));
+    }
+
     private void Begin(Color start, IEnumerable<(string Name, Color Color)> presets)
     {
         (_hue, _saturation, _value) = RadioText.ToHsv(start);
@@ -164,7 +271,7 @@ public partial class ColorWheelWindow : Window
         {
             KeepOnScreen();
             DrawWheel();
-            ShowColor(updateHex: true, picked: !ForUnit);
+            ShowColor(updateHex: true, picked: !ForUnit && !ForLyrics);
             if (ForUnit) ShowBars();
         };
     }
@@ -366,6 +473,11 @@ public partial class ColorWheelWindow : Window
             }
             color = _bars[_slot];
         }
+        else if (ForLyrics)
+        {
+            ShowLyricsSample(color);
+            if (picked) SetLyricsColor(RadioText.ToHex(color), save: false);
+        }
         else
         {
             SampleTitle.Foreground = new SolidColorBrush(RadioText.WithAlpha(color, 0xF2));
@@ -451,6 +563,7 @@ public partial class ColorWheelWindow : Window
         {
             WidgetMenu.SetVuColor(_vuPart, _vuLook, VuColors.Custom(_bars[0]));
         }
+        else if (ForLyrics) SetLyricsColor(RadioText.ToHex(Current), save: true);
         else if (_look == null) RadioText.Use(RadioText.ToHex(Current));
         else if (_isBackground) WidgetMenu.SetSpectrumBackground(_look, BackgroundSpec);
         else WidgetMenu.SetSpectrumColors(_look, BarSpec);

@@ -318,6 +318,8 @@ public sealed class AppSettings
     public bool ShowNotifications { get; set; } = true;
     public bool TrayHintShown { get; set; }
     public string? RecordingsFolder { get; set; }
+    /// <summary>The length of a loop recording (the radio's record key, right-click), in minutes: the last one chosen.</summary>
+    public int RecordLoopMinutes { get; set; } = 30;
 
     // Export (see Services.ExportService)
     /// <summary>Export everything to <see cref="AutoExportFolder"/> on a schedule.</summary>
@@ -367,8 +369,8 @@ public sealed class AppSettings
     public int WidgetFps { get; set; } = 30;
 
     /// <summary>
-    /// What the panel the radio's units sit in is made of: "Match" (the VU meters' metal) or one of the metals, woods
-    /// or carbon fiber in <see cref="Controls.PanelFinish.All"/>.
+    /// What the panel the radio's units sit in is made of: "Match" (the VU meters' metal) or one of the metals, shiny
+    /// metals, woods or carbon fiber in <see cref="Controls.PanelFinish.All"/>.
     /// </summary>
     public string PanelFinish { get; set; } = Controls.PanelFinish.MatchKey;
     /// <summary>The color of the radio's text: "Default" (each radio's own), "Album" (the album art's) or "#RRGGBB".</summary>
@@ -465,6 +467,10 @@ public sealed class AppSettings
     public Dictionary<string, string> SpectrumBackgrounds { get; set; } = new();
     /// <summary>"Above" or "Below" the radio.</summary>
     public string SpectrumPosition { get; set; } = "Above";
+    /// <summary>Whether the visualizer plays behind the analyzer's bars, while the radio plays.</summary>
+    public bool SpectrumVisualizer { get; set; }
+    /// <summary>How strongly the visualizer shows behind the analyzer's bars, from 0.1 (faint) to 1 (in place of its background).</summary>
+    public double SpectrumVisualizerOpacity { get; set; } = 0.5;
 
     // Graphic equalizer unit that sits with the radio
     public bool EqualizerUnit { get; set; }
@@ -507,6 +513,46 @@ public sealed class AppSettings
     // Album art and visualizer
     /// <summary>Look up cover art for the playing song online (sends artist and title to Apple iTunes and Deezer).</summary>
     public bool AlbumArtLookup { get; set; } = true;
+    // ---- Lyrics. They're looked up only while shown somewhere, and only with AlbumArtLookup on (sends the artist
+    // and the title to LRCLIB, lrclib.net).
+
+    /// <summary>
+    /// Show lyrics (the Lyrics menu's first item): off hides them everywhere and stops looking them up, keeping where
+    /// they show (the settings below) for when it's back on.
+    /// </summary>
+    public bool LyricsShown { get; set; } = true;
+    /// <summary>Show the playing song's lyrics over the album art on the modern radio's picture.</summary>
+    public bool LyricsOnArt { get; set; }
+    /// <summary>
+    /// A side of the modern radio's screen the lyrics take while they're found: "Left" in place of the album art (it
+    /// shows again while the keys over it do), "Right" in place of the controls (they show again on hover), or null.
+    /// </summary>
+    public string? LyricsSide { get; set; }
+    /// <summary>
+    /// Show them over the visualizer, wherever it plays: on the picture, beside the album art, on the whole radio and
+    /// full screen.
+    /// </summary>
+    public bool LyricsOnVisualizer { get; set; }
+    /// <summary>Show them in a panel of their own on the radio, a piece of the stack like the equalizer.</summary>
+    public bool LyricsUnit { get; set; }
+    /// <summary>"Above" or "Below" the radio.</summary>
+    public string LyricsPosition { get; set; } = "Below";
+    /// <summary>How tall the lyrics panel is, in the radio's own units, as dragged by its grab bar.</summary>
+    public double LyricsUnitHeight { get; set; } = 150;
+    /// <summary>The lyrics scroll by themselves (a music file's follow the line being sung).</summary>
+    public bool LyricsAutoScroll { get; set; } = true;
+    /// <summary>How fast they scroll: 0 keeps pace with the song, otherwise lines a minute.</summary>
+    public double LyricsScrollSpeed { get; set; }
+    /// <summary>The words' color: null for white, "Album" for the cover's color, or "#RRGGBB".</summary>
+    public string? LyricsColor { get; set; }
+    /// <summary>The words' size, as a share of the size each place gives them.</summary>
+    public double LyricsSize { get; set; } = 1;
+    /// <summary>The words' font; null for the app's own (Segoe UI).</summary>
+    public string? LyricsFont { get; set; }
+    /// <summary>The color behind the words: null for black, "Album" for the cover's color, or "#RRGGBB".</summary>
+    public string? LyricsBackground { get; set; }
+    /// <summary>How strongly that color covers what's under the words, from 0 (not at all) to 1.</summary>
+    public double LyricsBackgroundOpacity { get; set; } = 0.6;
     /// <summary>Seconds between visualizer presets; 0 keeps the same one.</summary>
     public int VisualizerPresetSeconds { get; set; } = 20;
     /// <summary>Preset category, e.g. "Fractal"; empty for all.</summary>
@@ -524,6 +570,8 @@ public sealed class AppSettings
 
     /// <summary>The radio has a WX key for the weather band (and, with alerts on, the alert light).</summary>
     public bool WidgetWxKey { get; set; } = true;
+    /// <summary>While the weather plays, the modern radio's album art window shows the local forecast.</summary>
+    public bool WeatherReportOnScreen { get; set; } = true;
 
     /// <summary>Check the US National Weather Service for alerts at the user's area. Off until the user turns it on.</summary>
     public bool WeatherAlerts { get; set; }

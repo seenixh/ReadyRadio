@@ -209,7 +209,9 @@ internal static class WidgetMenu
         FinishIcon = "\uE771", SizeIcon = "\uE9A6", LibraryIcon = "\uE8F1", HideIcon = "\uE921", ExitIcon = "\uE7E8",
         FullScreenIcon = "\uE740", NextIcon = "\uE893", PreviousIcon = "\uE892", TimerIcon = "\uE916", PaletteIcon = "\uE790",
         ListIcon = "\uE8FD", ResetIcon = "\uE777", OffIcon = "\uE711", SearchIcon = "\uE721", LightIcon = "\uE82F",
-        SoundIcon = "\uE767", TextColorIcon = "\uE8D3", WeatherIcon = "\uE753", AlertIcon = "\uE7BA";
+        SoundIcon = "\uE767", TextColorIcon = "\uE8D3", WeatherIcon = "\uE753", AlertIcon = "\uE7BA", LyricsIcon = "\uE90B",
+        CalendarIcon = "\uE787", FolderIcon = "\uE838",
+        FontIcon = "\uE8D2", FontSizeIcon = "\uE8E9", ScrollIcon = "\uE8CB", SettingsIcon = "\uE713";
     public const string HeartIcon = "\uEB51", HeartFilledIcon = "\uEB52";
 
     public static void Populate(ContextMenu menu, WidgetViewModel vm, Action applyLayout, bool modern)
@@ -223,7 +225,7 @@ internal static class WidgetMenu
         bool active = vm.Player.IsActive;
         menu.Items.Add(Command(active ? "Stop" : "Play", active ? StopIcon : PlayIcon, vm.Power, "Space"));
         menu.Items.Add(BandMenu(vm));
-        menu.Items.Add(WeatherMenu(vm));
+        menu.Items.Add(WeatherMenu(vm, modern));
         if (vm.Player.CurrentStation is { IsLocal: false })
             menu.Items.Add(Command(vm.IsFavorite ? "Remove from favorites" : "Add to favorites", vm.IsFavorite ? StarFilledIcon : StarIcon, vm.ToggleFavorite, "F"));
         if (app.Liked.CanLikeCurrent)
@@ -242,6 +244,7 @@ internal static class WidgetMenu
         // The units on the radio, each with what it's set to
         Section(menu, "On the radio");
         if (modern) menu.Items.Add(ScreenMenu());
+        menu.Items.Add(LyricsMenu(() => Window.GetWindow(menu.PlacementTarget ?? menu), modern));
         menu.Items.Add(MapMenu());
         menu.Items.Add(MetersMenu(() => Window.GetWindow(menu.PlacementTarget ?? menu)));
         menu.Items.Add(SpectrumMenu(() => Window.GetWindow(menu.PlacementTarget ?? menu)));
@@ -305,18 +308,108 @@ internal static class WidgetMenu
         menu.Items.Add(Command($"Exit {App.AppName}", ExitIcon, app.ExitApp));
     }
 
-    private static async Task ToggleRecordingAsync(WidgetViewModel vm)
+    /// <summary>The record key: stops the recording, or starts recording what the radio plays.</summary>
+    public static async Task ToggleRecordingAsync(WidgetViewModel vm)
+    {
+        if (App.Instance.Recorder.IsRecording) App.Instance.Recorder.Stop();
+        else await RecordAsync(vm, null);
+    }
+
+    /// <summary>
+    /// Records what the radio plays (turning it on first if it's off), in a loop of the given length or until it's
+    /// stopped. It goes on with the radio to other stations, and ends when the radio's turned off or the app exits.
+    /// </summary>
+    public static async Task RecordAsync(WidgetViewModel vm, TimeSpan? loop)
     {
         var app = App.Instance;
+        // A song from My music can't be recorded; with nothing tuned in, the radio turns on as Space turns it on
+        if (vm.Player.CurrentStation is { IsLocal: true }) return;
         try
         {
-            if (app.Recorder.IsRecording) app.Recorder.Stop();
-            else if (vm.Player.CurrentStation is { } s) await app.Recorder.StartAsync(s);
+            if (!vm.Player.IsActive) vm.Power();
+            if (vm.Player.CurrentStation is { IsLocal: false } station) await app.Recorder.StartAsync(station, loop);
         }
         catch (Exception ex)
         {
             App.ReportError("Couldn't start recording", ex);
         }
+    }
+
+    /// <summary>The lengths of a loop to choose from, in minutes.</summary>
+    private static readonly int[] LoopLengths = [5, 10, 15, 30, 60, 120];
+
+    /// <summary>
+    /// The record key's right-click menu: record, or record in a loop (a recording that, once it has run the length
+    /// chosen, is erased and a new one takes its place, until the recording's stopped), and the recordings.
+    /// </summary>
+    public static void FillRecordMenu(ItemsControl menu, WidgetViewModel vm)
+    {
+        var app = App.Instance;
+        var recorder = app.Recorder;
+        bool can = vm.Player.CurrentStation is not { IsLocal: true };
+        if (recorder.IsRecording) menu.Items.Add(Command("Stop recording", StopIcon, recorder.Stop));
+        else
+        {
+            var record = Command("Record", RecordIcon, () => _ = RecordAsync(vm, null));
+            record.IsEnabled = can;
+            menu.Items.Add(record);
+        }
+
+        // In a loop: choosing a length starts it (or puts the recording going on in that loop)
+        var loop = Submenu("Record in a loop", TimerIcon, recorder.Loop is { } now ? $"every {StreamRecorder.LoopText(now)}" : null);
+        loop.IsEnabled = can || recorder.IsRecording;
+        loop.Items.Add(Heading("Erase it and start over every"));
+        int saved = Math.Clamp(app.Settings.Current.RecordLoopMinutes, 1, MaxLoopMinutes);
+        int? current = recorder.Loop is { } l ? (int)Math.Round(l.TotalMinutes) : null;
+        foreach (int minutes in LoopLengths)
+            loop.Items.Add(Choice(LengthText(minutes), current == minutes, () => RecordInLoop(vm, minutes)));
+        bool other = !LoopLengths.Contains(saved);
+        loop.Items.Add(Choice(other ? $"Other ({LengthText(saved)})…" : "Other…", current is { } c && !LoopLengths.Contains(c), () =>
+        {
+            var typed = Dialogs.Prompt("Record in a loop",
+                "Erase the recording and start a new one every how many minutes? (1 to 1440, which is a day)", saved.ToString());
+            if (typed == null) return;
+            if (!int.TryParse(typed.Trim(), out int minutes) || minutes < 1 || minutes > MaxLoopMinutes)
+            {
+                Dialogs.Info("Type a number of minutes from 1 to 1440.");
+                return;
+            }
+            RecordInLoop(vm, minutes);
+        }));
+        menu.Items.Add(loop);
+
+        Section(menu);
+        // The library's Recordings page, where recordings are scheduled (once or every week), and the recordings' folder
+        menu.Items.Add(Command("Scheduled recordings…", CalendarIcon, app.ShowRecordingsPage));
+        menu.Items.Add(Command("Open recordings folder", FolderIcon, () =>
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(recorder.Folder);
+                Shell.Open(recorder.Folder);
+            }
+            catch (Exception ex)
+            {
+                App.ReportError("Couldn't open the recordings folder", ex);
+            }
+        }));
+    }
+
+    private const int MaxLoopMinutes = 24 * 60;
+
+    private static string LengthText(int minutes) =>
+        minutes % 60 == 0 ? (minutes == 60 ? "1 hour" : $"{minutes / 60} hours") : minutes == 1 ? "1 minute" : $"{minutes} minutes";
+
+    // Records in a loop of this length: a loop going on takes the new length; otherwise a loop starts (a recording
+    // going on that isn't in one is kept as it is, and the loop starts with a new one)
+    private static void RecordInLoop(WidgetViewModel vm, int minutes)
+    {
+        var app = App.Instance;
+        app.Settings.Current.RecordLoopMinutes = minutes;
+        app.Settings.Save();
+        var length = TimeSpan.FromMinutes(minutes);
+        if (app.Recorder is { IsRecording: true, Loop: not null }) app.Recorder.SetLoop(length);
+        else _ = RecordAsync(vm, length);
     }
 
     /// <summary>Band submenu (also the drop-down from the radio's band key): which stations Next and Previous step through.</summary>
@@ -331,7 +424,7 @@ internal static class WidgetMenu
     /// Weather submenu: the weather band, the weather alerts (what's on now, which to show, notifications) and whether
     /// the radio has its WX key. Alerts are turned on in Settings, which says what they send where.
     /// </summary>
-    public static MenuItem WeatherMenu(WidgetViewModel vm)
+    public static MenuItem WeatherMenu(WidgetViewModel vm, bool modern)
     {
         var app = App.Instance;
         var alerts = app.Alerts;
@@ -340,6 +433,10 @@ internal static class WidgetMenu
         string wx = !vm.IsWeatherOn ? "Play the local weather" : vm.IsWeatherBand ? "Back to the band I was on" : "Back to what was playing";
         root.Items.Add(Command(wx, WeatherIcon, vm.ToggleWeather, "X"));
         root.Items.Add(Command("Open Local weather", null, app.ShowWeatherPage));
+        // The modern radio's album art window shows the forecast while the weather plays
+        if (modern)
+            root.Items.Add(Toggle("Show the forecast on the screen", s.WeatherReportOnScreen,
+                () => ChangeMeters(x => x.WeatherReportOnScreen = !x.WeatherReportOnScreen)));
 
         Section(root, "Weather alerts");
         if (!alerts.IsEnabled)
@@ -404,6 +501,7 @@ internal static class WidgetMenu
         menu.Items.Add(Toggle("Spectrum analyzer", s.SpectrumAnalyzer, ToggleSpectrum, "S"));
         menu.Items.Add(Toggle("Equalizer", s.EqualizerUnit, ToggleEqualizer, "E"));
         menu.Items.Add(Toggle("World map", s.WidgetMap, ToggleMap, "W"));
+        menu.Items.Add(Toggle("Lyrics panel", App.Instance.Lyrics.InPanel, ToggleLyricsUnit));
         Section(menu);
         menu.Items.Add(Command("Open the library", LibraryIcon, app.ShowMainWindow));
         menu.Items.Add(app.IsWidgetMode
@@ -667,7 +765,7 @@ internal static class WidgetMenu
         VuColorsChanged?.Invoke(null, EventArgs.Empty);
     }
 
-    /// <summary>Panel finish submenu: the VU meters' own metal, the other metals, carbon fiber, and the light and dark woods.</summary>
+    /// <summary>Panel finish submenu: the VU meters' own metal, the other metals, the shiny metals, carbon fiber, and the light and dark woods.</summary>
     public static MenuItem FinishMenu()
     {
         var finish = PanelFinish.Find(App.Instance.Settings.Current.PanelFinish);
@@ -675,6 +773,7 @@ internal static class WidgetMenu
         var root = Submenu("Panel finish", FinishIcon, finish?.Name ?? "Matches the meters");
         root.Items.Add(Choice("Match the VU meters", current == PanelFinish.MatchKey, () => SetFinish(PanelFinish.MatchKey)));
         AddGroup("Metal", f => f.Kind == FinishKind.Metal);
+        AddGroup("Shiny metal", f => f.Kind == FinishKind.Polished);
         AddGroup("Composite", f => f.Kind == FinishKind.Carbon);
         AddGroup("Light wood", f => f.Kind == FinishKind.Wood && f.Light);
         AddGroup("Dark wood", f => f.Kind == FinishKind.Wood && !f.Light);
@@ -848,6 +947,7 @@ internal static class WidgetMenu
         }
         root.Items.Add(SpectrumColorsMenu(look, owner));
         root.Items.Add(SpectrumBackgroundMenu(look, owner));
+        root.Items.Add(SpectrumVisualizerMenu());
         Section(root, "Pattern · P for the next");
         string pattern = SpectrumDeck.FindPattern(s.SpectrumPattern).Key;
         foreach (var option in SpectrumDeck.Patterns)
@@ -865,6 +965,34 @@ internal static class WidgetMenu
     }
 
     public static void ToggleSpectrum() => ChangeMeters(x => x.SpectrumAnalyzer = !x.SpectrumAnalyzer);
+
+    /// <summary>
+    /// The visualizer behind the analyzer's bars, while the radio plays, and how strongly it shows. Turning it on, or
+    /// choosing how strongly, shows the analyzer.
+    /// </summary>
+    private static MenuItem SpectrumVisualizerMenu()
+    {
+        var s = App.Instance.Settings.Current;
+        string percent = $"{Math.Round(s.SpectrumVisualizerOpacity * 100)}%";
+        var root = Submenu("Visualizer behind the bars", VisualizerIcon, s.SpectrumVisualizer ? percent : "Off");
+        root.Items.Add(Toggle("Play the visualizer behind the bars", s.SpectrumVisualizer, () => ChangeMeters(x =>
+        {
+            x.SpectrumVisualizer = !x.SpectrumVisualizer;
+            if (x.SpectrumVisualizer) x.SpectrumAnalyzer = true;
+        })));
+        Section(root, "Opacity");
+        foreach (double value in BackdropOpacities)
+        {
+            double v = value;
+            root.Items.Add(Choice($"{Math.Round(v * 100)}%", Math.Abs(s.SpectrumVisualizerOpacity - v) < 0.01, () => ChangeMeters(x =>
+            {
+                x.SpectrumVisualizerOpacity = v;
+                x.SpectrumVisualizer = true;
+                x.SpectrumAnalyzer = true;
+            })));
+        }
+        return root;
+    }
 
     /// <summary>
     /// Bar colors submenu, for the look showing: its own colors, the album cover's, a ready-made set, or colors picked
@@ -1058,6 +1186,231 @@ internal static class WidgetMenu
 
     public static void ToggleMap() => ChangeMeters(x => x.WidgetMap = !x.WidgetMap);
 
+    public static void ToggleLyricsUnit() => App.Instance.Lyrics.InPanel = !App.Instance.Lyrics.InPanel;
+
+    // ------------------------------------------------------------------ lyrics
+
+    /// <summary>The auto-scroll speeds: keeping pace with the song, or lines a minute.</summary>
+    public static IReadOnlyList<(string Name, double Speed)> LyricsSpeeds { get; } = new[]
+    {
+        ("Keep pace with the song", 0.0), ("Very slow", 6.0), ("Slow", 10.0), ("Medium", 15.0), ("Fast", 22.0), ("Very fast", 32.0),
+    };
+
+    /// <summary>The lyrics' sizes, as a share of the size each place gives them.</summary>
+    public static IReadOnlyList<(string Name, double Size)> LyricsSizes { get; } = new[]
+    {
+        ("Small", 0.8), ("Medium", 1.0), ("Large", 1.25), ("Larger", 1.5), ("Largest", 1.8),
+    };
+
+    /// <summary>How strongly the color behind the lyrics covers what's under them.</summary>
+    private static readonly (string Name, double Opacity)[] LyricsOpacities =
+    {
+        ("None", 0), ("20%", 0.2), ("40%", 0.4), ("60%", 0.6), ("80%", 0.8), ("100%", 1),
+    };
+
+    /// <summary>Fonts for the lyrics, offered in the menu when they're on this PC; Settings lists every one.</summary>
+    private static readonly string[] LyricsFontChoices =
+    {
+        "Segoe UI Light", "Segoe UI Semibold", "Bahnschrift", "Calibri", "Candara", "Corbel", "Georgia", "Cambria",
+        "Palatino Linotype", "Constantia", "Consolas", "Courier New", "Comic Sans MS", "Segoe Print", "Ink Free", "Gabriola",
+    };
+
+    private static List<string>? s_installedFonts;
+
+    /// <summary>The menu's fonts that this PC has.</summary>
+    private static List<string> InstalledLyricsFonts()
+    {
+        if (s_installedFonts != null) return s_installedFonts;
+        var have = new HashSet<string>(System.Windows.Media.Fonts.SystemFontFamilies.Select(f => f.Source), StringComparer.OrdinalIgnoreCase);
+        return s_installedFonts = LyricsFontChoices.Where(have.Contains).ToList();
+    }
+
+    public static string LyricsSpeedName(double speed) =>
+        LyricsSpeeds.FirstOrDefault(x => Math.Abs(x.Speed - speed) < 0.01).Name ?? $"{speed:0.#} lines a minute";
+
+    public static string LyricsSizeName(double size) =>
+        LyricsSizes.FirstOrDefault(x => Math.Abs(x.Size - size) < 0.01).Name ?? $"{size * 100:0}%";
+
+    /// <summary>
+    /// Lyrics submenu: Show lyrics (off hides them everywhere, keeping where they show), where the song's words show
+    /// (over the album art, over the visualizer wherever it plays, and in a panel of their own on the radio), how they
+    /// scroll, and how they look. Y turns on and off the lyrics for what the modern radio's screen is set to show (on
+    /// the vintage radio, the panel).
+    /// </summary>
+    public static MenuItem LyricsMenu(Func<Window?> owner, bool modern)
+    {
+        var lyrics = App.Instance.Lyrics;
+        var s = App.Instance.Settings.Current;
+        var places = new List<string>();
+        if (modern && lyrics.Side != null) places.Add($"Screen {lyrics.Side.ToLowerInvariant()}");
+        if (modern && s.LyricsOnArt) places.Add("Album art");
+        if (s.LyricsOnVisualizer) places.Add("Visualizer");
+        if (s.LyricsUnit) places.Add("Panel");
+        bool shown = lyrics.Shown;
+        var root = Submenu("Lyrics", LyricsIcon, !shown || places.Count == 0 ? "Off" : string.Join(", ", places));
+        bool artKey = modern && s.WidgetScreen == "Art";
+
+        // Show lyrics: off, the places below keep their ticks (where the lyrics come back), grayed out
+        root.Items.Add(Toggle("Show lyrics", shown, () => lyrics.Show(!shown)));
+        Section(root, "Where they show");
+        var where = new List<MenuItem>();
+        if (modern) where.Add(LyricsSideRow());
+        if (modern) where.Add(Toggle("Over the album art", s.LyricsOnArt, () => lyrics.OnArt = !lyrics.OnArt, artKey ? "Y" : null));
+        where.Add(Toggle("Over the visualizer", s.LyricsOnVisualizer, () => lyrics.OnVisualizer = !lyrics.OnVisualizer,
+            modern && !artKey ? "Y" : null));
+        where.Add(Toggle("Lyrics panel", s.LyricsUnit, ToggleLyricsUnit, modern ? null : "Y"));
+        foreach (var item in where)
+        {
+            item.IsEnabled = shown;
+            // The Left/Right row draws its own chips, which don't gray out by themselves
+            if (!shown && item.Header is FrameworkElement chips) chips.Opacity = 0.4;
+            root.Items.Add(item);
+        }
+
+        Section(root, "Scrolling");
+        root.Items.Add(Toggle("Auto-scroll", s.LyricsAutoScroll, () => lyrics.ChangeStyle(x => x.LyricsAutoScroll = !x.LyricsAutoScroll)));
+        var speed = Submenu("Auto-scroll speed", ScrollIcon, s.LyricsAutoScroll ? LyricsSpeedName(s.LyricsScrollSpeed) : "Off");
+        foreach (var (name, value) in LyricsSpeeds)
+        {
+            // Choosing a speed turns auto-scroll on
+            speed.Items.Add(Choice(name, s.LyricsAutoScroll && Math.Abs(s.LyricsScrollSpeed - value) < 0.01, () => lyrics.ChangeStyle(x =>
+            {
+                x.LyricsScrollSpeed = value;
+                x.LyricsAutoScroll = true;
+            })));
+            if (value == 0) Section(speed, "Lines a minute");
+        }
+        root.Items.Add(speed);
+
+        Section(root, "Look");
+        root.Items.Add(LyricsColorMenu(owner, background: false));
+        var size = Submenu("Size", FontSizeIcon, LyricsSizeName(s.LyricsSize));
+        foreach (var (name, value) in LyricsSizes)
+            size.Items.Add(Choice(name, Math.Abs(s.LyricsSize - value) < 0.01, () => lyrics.ChangeStyle(x => x.LyricsSize = value)));
+        root.Items.Add(size);
+        root.Items.Add(LyricsFontMenu());
+        root.Items.Add(LyricsColorMenu(owner, background: true));
+        Section(root);
+        root.Items.Add(Command("Lyrics settings…", SettingsIcon, () => App.Instance.ShowSettingsPage("LyricsCard")));
+        return root;
+    }
+
+    /// <summary>
+    /// The modern radio's screen, in one row: Left puts the lyrics in place of the album art, Right in place of the
+    /// controls. One side or neither: choosing the lit one turns it off.
+    /// </summary>
+    private static MenuItem LyricsSideRow()
+    {
+        var lyrics = App.Instance.Lyrics;
+        var row = new MenuItem { Style = (Style)Application.Current.FindResource("MenuChipRow") };
+        var chips = new StackPanel { Orientation = Orientation.Horizontal };
+        chips.Children.Add(new TextBlock { Text = "Radio screen", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+        var sides = new[]
+        {
+            (Services.LyricsService.Left, "Left", "In place of the album art. Point at the keys over it to see the cover."),
+            (Services.LyricsService.Right, "Right", "In place of the controls. Point at them to bring the controls back."),
+        };
+        foreach (var (side, name, tip) in sides)
+        {
+            var chip = new System.Windows.Controls.Primitives.ToggleButton
+            {
+                Content = name, IsChecked = App.Instance.Settings.Current.LyricsSide == side, ToolTip = tip,
+                Style = (Style)Application.Current.FindResource("MenuChip"),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(chip, $"Lyrics on the {name.ToLowerInvariant()} of the radio's screen");
+            chip.Click += (_, _) =>
+            {
+                CloseMenu(row);
+                lyrics.Side = lyrics.Side == side ? null : side;
+            };
+            chips.Children.Add(chip);
+        }
+        row.Header = chips;
+        return row;
+    }
+
+    /// <summary>Closes the menu an item is in, with its submenus.</summary>
+    private static void CloseMenu(MenuItem item)
+    {
+        DependencyObject? at = item;
+        while (at != null && at is not ContextMenu) at = LogicalTreeHelper.GetParent(at);
+        if (at is ContextMenu menu) menu.IsOpen = false;
+    }
+
+    /// <summary>
+    /// The lyrics' color, or the color behind them: the usual one (white words, a black background), the album cover's,
+    /// ready-made ones and one from the color wheel. The background's also has how strongly it covers what's under the words.
+    /// </summary>
+    private static MenuItem LyricsColorMenu(Func<Window?> owner, bool background)
+    {
+        var lyrics = App.Instance.Lyrics;
+        var s = App.Instance.Settings.Current;
+        string? spec = background ? s.LyricsBackground : s.LyricsColor;
+        var presets = background ? ColorWheelWindow.LyricsBackgrounds.Skip(1).ToList() : RadioText.Presets.Where(p => p.Name != "White").ToList();
+        string Name(string? key) => key == null ? background ? "Black" : "White"
+            : Services.LyricsService.IsAlbum(key) ? "Album color"
+            : presets.FirstOrDefault(p => RadioText.ToHex(p.Color) == key).Name ?? key;
+        double opacity = s.LyricsBackgroundOpacity;
+        string value = background ? opacity < 0.005 ? "None" : $"{Name(spec)}, {opacity * 100:0}%" : Name(spec);
+        var root = Submenu(background ? "Background" : "Color", background ? PaletteIcon : TextColorIcon, value);
+
+        void Use(string? key) => lyrics.ChangeStyle(x =>
+        {
+            if (!background)
+            {
+                x.LyricsColor = key;
+                return;
+            }
+            x.LyricsBackground = key;
+            // A color with nothing of it showing would look like no change at all
+            if (x.LyricsBackgroundOpacity < 0.05) x.LyricsBackgroundOpacity = 0.6;
+        });
+        root.Items.Add(Swatch(background ? "Black" : "White", background ? System.Windows.Media.Colors.Black : System.Windows.Media.Colors.White, spec == null, () => Use(null)));
+        // The cover's color as the lyrics would show it, shaded to stand apart from the other color
+        var album = LyricsPanel.ColorsFor(background ? s.LyricsColor : Services.LyricsService.AlbumColor,
+            background ? Services.LyricsService.AlbumColor : s.LyricsBackground, opacity, App.Instance.AlbumArt.Accent);
+        root.Items.Add(Swatch("Album color", background ? album.Back : album.Text, Services.LyricsService.IsAlbum(spec), () => Use(Services.LyricsService.AlbumColor)));
+        Section(root, "Colors");
+        foreach (var (name, color) in presets)
+        {
+            var hex = RadioText.ToHex(color);
+            root.Items.Add(Swatch(name, color, spec == hex, () => Use(hex)));
+        }
+        // A color from the wheel shows too, so it's clear it's the one in use
+        if (RadioText.TryParse(spec, out var own) && presets.All(p => RadioText.ToHex(p.Color) != spec))
+            root.Items.Add(Swatch($"Your color ({spec})", own, true, () => { }));
+        root.Items.Add(Command("Pick a color…", PaletteIcon, () => ColorWheelWindow.OpenLyricsColor(owner(), background)));
+        if (!background) return root;
+
+        Section(root, "Opacity");
+        foreach (var (name, level) in LyricsOpacities)
+            root.Items.Add(Choice(name, Math.Abs(opacity - level) < 0.01, () => lyrics.ChangeStyle(x => x.LyricsBackgroundOpacity = level)));
+        return root;
+    }
+
+    /// <summary>The lyrics' font: the app's own, or one of a few with a look of their own, each shown in itself.</summary>
+    private static MenuItem LyricsFontMenu()
+    {
+        var lyrics = App.Instance.Lyrics;
+        string? font = App.Instance.Settings.Current.LyricsFont;
+        var root = Submenu("Font", FontIcon, string.IsNullOrWhiteSpace(font) ? "Segoe UI" : font);
+        root.Items.Add(Choice("Segoe UI (the radio's own)", string.IsNullOrWhiteSpace(font), () => lyrics.ChangeStyle(x => x.LyricsFont = null)));
+        Section(root);
+        var fonts = InstalledLyricsFonts();
+        // A font chosen in Settings shows too, so it's clear it's the one in use
+        if (!string.IsNullOrWhiteSpace(font) && !fonts.Contains(font, StringComparer.OrdinalIgnoreCase)) fonts = fonts.Prepend(font).ToList();
+        foreach (var name in fonts)
+        {
+            var item = Choice(name, string.Equals(font, name, StringComparison.OrdinalIgnoreCase), () => lyrics.ChangeStyle(x => x.LyricsFont = name));
+            item.Header = new TextBlock { Text = name, FontFamily = new System.Windows.Media.FontFamily(name), FontSize = 13.5 };
+            System.Windows.Automation.AutomationProperties.SetName(item, name);
+            root.Items.Add(item);
+        }
+        Section(root);
+        root.Items.Add(Command("Every font on this PC… (Settings)", SettingsIcon, () => App.Instance.ShowSettingsPage("LyricsCard")));
+        return root;
+    }
+
     public static void NextSpectrumLook() => ChangeMeters(x => x.SpectrumLook = Next(SpectrumDeck.Looks, SpectrumDeck.FindLook(x.SpectrumLook)));
 
     public static void NextSpectrumPattern() => ChangeMeters(x => x.SpectrumPattern = Next(SpectrumDeck.Patterns, SpectrumDeck.FindPattern(x.SpectrumPattern)));
@@ -1191,12 +1544,13 @@ internal static class WidgetMenu
     }
 }
 
-/// <summary>Puts the VU meters, analyzer, equalizer and map above or below a radio, or hides them, without moving the radio itself.</summary>
+/// <summary>Puts the VU meters, analyzer, equalizer, map and lyrics above or below a radio, or hides them, without moving the radio itself.</summary>
 internal static class WidgetUnits
 {
-    public const string MapKey = "map", MetersKey = "meters", SpectrumKey = "spectrum", EqualizerKey = "equalizer", RadioKey = "radio";
+    public const string MapKey = "map", MetersKey = "meters", SpectrumKey = "spectrum", EqualizerKey = "equalizer", LyricsKey = "lyrics",
+        RadioKey = "radio";
 
-    private static readonly string[] Units = { MapKey, MetersKey, SpectrumKey, EqualizerKey };
+    private static readonly string[] Units = { MapKey, MetersKey, SpectrumKey, EqualizerKey, LyricsKey };
 
     /// <summary>Set while a piece is dragged to a new place: the window stays where it is, rather than keeping the radio still.</summary>
     public static bool HoldWindow { get; set; }
@@ -1207,6 +1561,7 @@ internal static class WidgetUnits
         MetersKey => s.VuMeterPosition == "Below",
         SpectrumKey => s.SpectrumPosition == "Below",
         EqualizerKey => s.EqualizerPosition != "Above",
+        LyricsKey => s.LyricsPosition != "Above",
         _ => false,
     };
 
@@ -1219,6 +1574,7 @@ internal static class WidgetUnits
             case MetersKey: s.VuMeterPosition = value; break;
             case SpectrumKey: s.SpectrumPosition = value; break;
             case EqualizerKey: s.EqualizerPosition = value; break;
+            case LyricsKey: s.LyricsPosition = value; break;
         }
     }
 
@@ -1287,6 +1643,22 @@ internal static class WidgetUnits
     }
 
     /// <summary>
+    /// Lets the lyrics panel's grab bar change its height, as the analyzer's does: its bottom edge stays where it is on
+    /// screen, and the radio moves up as the panel grows. The height is kept when it's let go.
+    /// </summary>
+    public static void AttachLyricsGrab(Window window, LyricsDeck lyrics)
+    {
+        lyrics.HeightDragged += (_, height) => GrowKeepingBottom(window, lyrics, () => lyrics.PanelHeight = height);
+        lyrics.HeightPicked += (_, _) =>
+        {
+            var settings = App.Instance.Settings;
+            settings.Current.LyricsUnitHeight = Math.Round(lyrics.PanelHeight, 1);
+            settings.Save();
+            WidgetPlacement.KeepOnScreen(window);
+        };
+    }
+
+    /// <summary>
     /// Resizes a piece of the radio while its bottom edge stays where it is on screen: the radio moves up as the piece
     /// grows (as far as the top of the screen) and down as it shrinks.
     /// </summary>
@@ -1322,7 +1694,7 @@ internal static class WidgetUnits
     }
 
     /// <summary>
-    /// Shows or hides the VU meters, the spectrum analyzer, the equalizer and the world map, and puts the pieces in
+    /// Shows or hides the VU meters, the spectrum analyzer, the equalizer, the world map and the lyrics panel, and puts the pieces in
     /// their order (<see cref="Order"/>), without moving the radio on screen (unless <see cref="HoldWindow"/>). The
     /// window's grid has the title bar (app mode) in row 0 and the pieces in the rows after it, top to bottom.
     /// <paramref name="above"/> and <paramref name="below"/> are a unit's margins above the radio and below it;
@@ -1332,8 +1704,8 @@ internal static class WidgetUnits
     /// </summary>
     public static void Apply(Window window, FrameworkElement radio, FrameworkElement meterHost, MeterSpectrumPanel meterUnit,
         VuMeterDeck meters, FrameworkElement spectrumHost, Decorator spectrumSlot, SpectrumDeck spectrum,
-        FrameworkElement equalizerHost, EqualizerDeck equalizer, FrameworkElement mapHost, MapDeck map, Thickness above,
-        Thickness below, Action? arrange = null)
+        FrameworkElement equalizerHost, EqualizerDeck equalizer, FrameworkElement mapHost, MapDeck map, FrameworkElement lyricsHost,
+        LyricsDeck lyrics, Thickness above, Thickness below, Action? arrange = null)
     {
         var s = App.Instance.Settings.Current;
         bool track = !HoldWindow && window.IsLoaded && window.IsVisible;
@@ -1350,6 +1722,8 @@ internal static class WidgetUnits
         Place(meterHost, s.VuMeters, IsBelow(s, MetersKey), Row(MetersKey), above, below);
         Place(spectrumHost, s.SpectrumAnalyzer && together == null, IsBelow(s, SpectrumKey), Row(SpectrumKey), above, below);
         Place(equalizerHost, s.EqualizerUnit, IsBelow(s, EqualizerKey), Row(EqualizerKey), above, below);
+        Place(lyricsHost, App.Instance.Lyrics.InPanel, IsBelow(s, LyricsKey), Row(LyricsKey), above, below);
+        if (!lyrics.IsStretching) lyrics.PanelHeight = s.LyricsUnitHeight;
         Grid.SetRow(radio, Row(RadioKey));
         arrange?.Invoke();
         equalizer.PlateKey = s.VuMeterTheme;
@@ -1362,6 +1736,9 @@ internal static class WidgetUnits
         meters.ThemeKey = s.VuMeterTheme;
         meters.ToneMode = s.VuMeterMode == "Tone";
         StyleSpectrum(spectrum, s);
+        // The visualizer plays behind the analyzer's own bars only, not those inside the meters
+        spectrum.ShowVisualizer = s.SpectrumVisualizer;
+        spectrum.VisualizerOpacity = s.SpectrumVisualizerOpacity;
         if (together == null) spectrum.Stretch = s.SpectrumHeight;
         // Inside the meters, the analyzers take the analyzer's look and colors
         meters.StyleSpectrum(inside => StyleSpectrum(inside, s));

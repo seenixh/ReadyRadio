@@ -90,9 +90,7 @@ public sealed class HealthCheckService : ObservableObject
             if (!Uri.TryCreate(resolved, UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
                 return false;
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.TryAddWithoutValidation("Icy-MetaData", "0");
-            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            using var response = await StreamRequest.GetAsync(_http, uri, "0", cts.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) return false;
             var mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";
             if (mediaType.StartsWith("text/html")) return false;

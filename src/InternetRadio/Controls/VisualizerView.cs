@@ -24,6 +24,8 @@ public sealed class VisualizerView : Grid
     private WriteableBitmap? _bitmap;
     private int _lastFrame = -1;
     private bool _rendering;
+    private bool _onBeat;
+    private long _beatSlot = -1;
     private DispatcherTimer? _sizeTimer;
 
     public VisualizerView()
@@ -36,6 +38,11 @@ public sealed class VisualizerView : Grid
             // OpenGL rows are bottom-up.
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new ScaleTransform(1, -1),
+            // A frame of another shape than the view (one drawn for a bigger view of the visualizer, say) is cropped
+            // evenly on both sides. Left at the top-left corner, the crop would turn upside down with the frame and
+            // leave a dark band along the view's top.
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
         };
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.Linear);
         _message = new TextBlock
@@ -76,6 +83,10 @@ public sealed class VisualizerView : Grid
             if (service.IsAvailable)
             {
                 _lease = service.Attach(this);
+                // On the see-through radio, every new frame makes Windows redraw the whole window: frames come on the
+                // radio's drawing rhythm there, with its meters and analyzer
+                _onBeat = Window.GetWindow(this) is { AllowsTransparency: true };
+                service.SetClientOnBeat(this, _onBeat);
                 ReportSize();
             }
             if (!_rendering)
@@ -155,8 +166,11 @@ public sealed class VisualizerView : Grid
     {
         var service = Service;
         if (service == null || _lease == null) return;
+        if (_onBeat && !DrawClock.Tick(e, ref _beatSlot)) return;
         var before = _bitmap;
         if (service.CopyFrame(ref _lastFrame, ref _bitmap) && !ReferenceEquals(before, _bitmap))
             _image.Source = _bitmap;
+        // The next frame, ready for the next beat
+        if (_onBeat) service.RequestFrame();
     }
 }

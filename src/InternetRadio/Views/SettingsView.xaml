@@ -1,7 +1,7 @@
 <UserControl x:Class="InternetRadio.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
         <StackPanel MaxWidth="760" HorizontalAlignment="Left">
             <TextBlock Text="Settings" Style="{StaticResource PageTitle}" />
 
@@ -130,6 +130,8 @@
                               ToolTip="Shift+1 to Shift+6 on the keyboard press them. Hidden, they keep their stations." />
                     <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />
                     <CheckBox Content="Show the WX key on the radio, for your local weather (on the modern radio it's also the weather alert light)" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
+                    <CheckBox Content="While the weather plays, show the local forecast in the modern radio's album art window" IsChecked="{Binding WeatherReportOnScreen}" Margin="0,4"
+                              ToolTip="The conditions now and the forecast, from the US National Weather Service (the United States only), for the area set on the Local weather page. Scroll over it to go through the forecast." />
                     <CheckBox Content="Show VU meters with the radio" IsChecked="{Binding VuMeters}" Margin="0,4" />
                     <StackPanel Margin="24,4,0,0" IsEnabled="{Binding VuMeters}">
                         <DockPanel Margin="0,0,0,8">
@@ -219,11 +221,92 @@
                             <ComboBox Width="180" HorizontalAlignment="Left" ItemsSource="{Binding SpectrumPatterns}"
                                       SelectedItem="{Binding SelectedSpectrumPattern}" DisplayMemberPath="Display" />
                         </DockPanel>
+                        <CheckBox Content="Play the visualizer behind the bars, while the radio plays" IsChecked="{Binding SpectrumVisualizer}" Margin="0,6,0,6"
+                                  ToolTip="The visualizer shows through the display, over its background and under its bars. On the waterfall, it shows through the quiet parts." />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4" IsEnabled="{Binding SpectrumVisualizer}">
+                            <TextBlock Text="Opacity" VerticalAlignment="Center" Width="136" />
+                            <TextBlock Text="Faint" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <Slider Width="200" Minimum="10" Maximum="100" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center" Value="{Binding SpectrumVisualizerOpacity}" AutomationProperties.Name="Opacity of the visualizer behind the bars" />
+                            <TextBlock Text="Full" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="10,0,14,0" />
+                            <TextBlock Text="{Binding SpectrumVisualizerOpacityText}" VerticalAlignment="Center" Width="40" />
+                        </StackPanel>
                     </StackPanel>
                     <CheckBox Content="Show a graphic equalizer with the radio" IsChecked="{Binding EqualizerUnit}" Margin="0,4" />
                     <CheckBox Content="Show a world map of stations with the radio" IsChecked="{Binding WidgetMap}" Margin="0,4" />
                     <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
                                Text="Tip: drag the radio anywhere, and drag its bottom-right corner (or hold Ctrl and scroll over it) to resize it. To move the world map, VU meters, spectrum analyzer or equalizer above or below the radio, or into another order, drag it by the grip that shows at its left edge. Hover the VU meters for keys to switch what the needles show, stack them beside the spectrum analyzer, choose what plays inside them and how strongly, and pick their colors; when they share a piece with the analyzer, drag the grip on top of either to swap them, and drag the grab bar beside stacked meters' grip up to make them and the analyzer taller. On the modern radio, click the tuning bar to jump, scroll over it to change station, and hover the screen to switch between album art and the visualizer. Press M (or the gauge button) on either radio to show or hide the VU meters, S (or the chart button) for the spectrum analyzer, and E (or the sliders button) for the equalizer, and W (or the globe button) for the world map. Click the analyzer's right half for the next look and its left half for the next pattern. On the equalizer, drag a fader or the LEVEL knob, scroll over it, or double-click it for 0 dB. On the map, hover over a dot to see what's on and click it to play; MINE and ALL switch between your stations and every station. On the vintage radio, scroll over the knobs and press BAND to switch between all stations, favorites, local stations and your lists. WX, on either radio, plays the weather band and lights up for weather alerts. Right-click either one for more." />
+                </StackPanel>
+            </Border>
+
+            <!-- Lyrics: where they show, how they scroll and how they look; the radio's Lyrics menu has the same -->
+            <Border x:Name="LyricsCard" Style="{StaticResource Card}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Text="Lyrics" Style="{StaticResource SectionTitle}" />
+                    <!-- Off hides the lyrics everywhere; where they show stays chosen, grayed out, for when it's back on -->
+                    <CheckBox Content="Show lyrics" IsChecked="{Binding LyricsShown}" Margin="0,2,0,6" />
+                    <StackPanel IsEnabled="{Binding LyricsShown}">
+                        <DockPanel Margin="0,2,0,6">
+                            <TextBlock Text="Radio screen" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="280" HorizontalAlignment="Left" ItemsSource="{Binding LyricsScreenPlaces}"
+                                      SelectedItem="{Binding SelectedLyricsScreenPlace}" DisplayMemberPath="Display"
+                                      AutomationProperties.Name="Lyrics on the modern radio's screen" />
+                        </DockPanel>
+                        <CheckBox Content="Show the lyrics over the visualizer, wherever it plays" IsChecked="{Binding LyricsOnVisualizer}" Margin="0,4" />
+                        <CheckBox Content="Show a lyrics panel with the radio" IsChecked="{Binding LyricsUnit}" Margin="0,4" />
+                    </StackPanel>
+                    <CheckBox Content="Auto-scroll: the lyrics move along by themselves" IsChecked="{Binding LyricsAutoScroll}" Margin="0,12,0,4" />
+                    <DockPanel Margin="24,2,0,10" IsEnabled="{Binding LyricsAutoScroll}">
+                        <TextBlock Text="Speed" VerticalAlignment="Center" Width="112" />
+                        <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding LyricsSpeeds}" SelectedItem="{Binding SelectedLyricsSpeed}"
+                                  DisplayMemberPath="Display" AutomationProperties.Name="Auto-scroll speed" />
+                    </DockPanel>
+                    <DockPanel Margin="0,4,0,8">
+                        <TextBlock Text="Font" VerticalAlignment="Center" Width="136" />
+                        <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding LyricsFonts}" SelectedItem="{Binding SelectedLyricsFont}"
+                                  MaxDropDownHeight="420" AutomationProperties.Name="Lyrics font">
+                            <!-- Each font shown in itself; only the ones scrolled to are drawn -->
+                            <ComboBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <VirtualizingStackPanel />
+                                </ItemsPanelTemplate>
+                            </ComboBox.ItemsPanel>
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Display}" FontFamily="{Binding Display}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock Text="Size" VerticalAlignment="Center" Width="136" />
+                        <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding LyricsSizes}" SelectedItem="{Binding SelectedLyricsSize}"
+                                  DisplayMemberPath="Display" AutomationProperties.Name="Lyrics size" />
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                        <TextBlock Text="Color" VerticalAlignment="Center" Width="136" />
+                        <ComboBox Width="240" ItemsSource="{Binding LyricsColors}" SelectedItem="{Binding SelectedLyricsColor}"
+                                  DisplayMemberPath="Display" AutomationProperties.Name="Lyrics color" />
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick a color…" Margin="8,0,0,0"
+                                Command="{Binding PickLyricsColorCommand}" ToolTip="Pick the lyrics' color on a color wheel" />
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                        <TextBlock Text="Background" VerticalAlignment="Center" Width="136" />
+                        <ComboBox Width="240" ItemsSource="{Binding LyricsBackgrounds}" SelectedItem="{Binding SelectedLyricsBackground}"
+                                  DisplayMemberPath="Display" AutomationProperties.Name="Lyrics background" />
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick a color…" Margin="8,0,0,0"
+                                Command="{Binding PickLyricsBackgroundCommand}" ToolTip="Pick the color behind the lyrics on a color wheel" />
+                    </DockPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="Background opacity" VerticalAlignment="Center" Width="136" />
+                        <TextBlock Text="None" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <Slider Width="200" Minimum="0" Maximum="100" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
+                                VerticalAlignment="Center" Value="{Binding LyricsBackgroundOpacity}" AutomationProperties.Name="Lyrics background opacity" />
+                        <TextBlock Text="Full" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="10,0,14,0" />
+                        <TextBlock Text="{Binding LyricsBackgroundOpacityText}" VerticalAlignment="Center" Width="40" />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                               Text="The words come from LRCLIB (lrclib.net), a free, open lyrics library: the artist and title are sent there while the lyrics show somewhere, and only with Look up album art on. Each song is looked up once and kept on this PC. Scroll the lyrics with the mouse wheel or drag them; they carry on by themselves a few seconds later. A music file's synced lyrics light the line being sung. A station doesn't say how far into a song it is, so its lyrics keep pace from when its title changed: by the song's timing or length, or at the speed chosen. On the modern radio's screen, Left puts the lyrics in the album art's place (the art shows while the keys over it do) and Right in the controls' place: move the mouse over them to bring the controls back, and use the wheel to scroll the lyrics. Either one shows the lyrics while the song has some, and the art or the controls otherwise. Y on the modern radio hides the lyrics on its screen and brings them back (on the vintage radio, the panel), and in the full-screen visualizer those over the visualizer. Drag the lyrics panel by its grip to move it up or down the radio, and its grab bar (on its top edge) to make it taller or shorter. Right-click the radio and choose Lyrics for all of this there too." />
                 </StackPanel>
             </Border>
 
@@ -359,7 +442,7 @@
                     <TextBlock Text="Album art and visualizer" Style="{StaticResource SectionTitle}" />
                     <CheckBox Content="Look up album art for the song that's playing" IsChecked="{Binding AlbumArtLookup}" Margin="0,4" />
                     <TextBlock Style="{StaticResource Caption}" Margin="24,0,0,10" TextWrapping="Wrap"
-                               Text="Sends the artist and title the station announces to Apple's iTunes Search and, if nothing is found there, to Deezer. Covers are kept on this PC so each one is only looked up once. When it's off, the radio shows the station's logo." />
+                               Text="Sends the artist and title the station announces to Apple's iTunes Search and, if nothing is found there, to Deezer. Covers are kept on this PC so each one is only looked up once. When it's off, the radio shows the station's logo. While the lyrics are shown (see Lyrics, below), the artist and title also go to LRCLIB (lrclib.net) to find the song's words." />
                     <DockPanel Margin="0,4,0,8">
                         <TextBlock Text="Change visualizer preset" VerticalAlignment="Center" Width="160" />
                         <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding PresetIntervals}"
@@ -450,9 +533,9 @@
                         Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio · F11 visualizer · Enter play · Del remove<LineBreak />
                         Page tabs (Stations, History): drag a tab to move it, or Ctrl+Shift+← / → on the selected tab<LineBreak />
                         Radio: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X local weather · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
-                        Radio: 1 – 6 preset buttons · T VU meters' mode · A / P analyzer's look / pattern · I / Q equalizer in or out / next preset · W world map<LineBreak />
-                        Modern radio: V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover · R random station<LineBreak />
-                        Visualizer: ← / → change preset · L keep this preset · Space play / stop · Esc close<LineBreak />
+                        Radio: 1 – 6 preset buttons · T VU meters' mode · A / P analyzer's look / pattern · I / Q equalizer in or out / next preset · W world map · Y lyrics panel (vintage radio)<LineBreak />
+                        Modern radio: V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover · R random station · Y lyrics over the screen<LineBreak />
+                        Visualizer: ← / → change preset · L keep this preset · Y lyrics · Space play / stop · Esc close<LineBreak />
                         Your keyboard's media keys (play/pause, next, previous) work even when the app is in the background.
                     </TextBlock>
                 </StackPanel>

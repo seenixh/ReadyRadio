@@ -22,9 +22,10 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
     private readonly SettingsService _settings;
     private readonly Dispatcher _ui;
     private readonly object _clientLock = new();
-    private readonly Dictionary<object, (int Width, int Height)> _clients = new();
+    private readonly Dictionary<object, (int Width, int Height, bool OnBeat)> _clients = new();
     private readonly ConcurrentQueue<Action> _commands = new();
     private readonly AutoResetEvent _wake = new(false);
+    private readonly AutoResetEvent _frameWanted = new(false);
     private readonly object _frameLock = new();
 
     private Thread? _thread;
@@ -32,9 +33,11 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
     private byte[] _front = Array.Empty<byte>();
     private byte[] _back = Array.Empty<byte>();
     private int _frontWidth, _frontHeight, _frameId;
+    private int _requestedAfter = -1;
 
     // render-thread state
     private IntPtr _pm;
+    private int _pmFps;
     private PresetLibrary? _presets;
     private volatile bool _switchRequested;
     private volatile bool _presetFailed;
@@ -117,7 +120,7 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
     {
         lock (_clientLock)
         {
-            _clients[client] = (256, 256);
+            _clients[client] = (256, 256, false);
             // Only one render thread at a time: one that is closing down restarts itself when it sees a new view.
             if (_error == null && _thread == null) StartThread();
         }
@@ -130,8 +133,35 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
     {
         lock (_clientLock)
         {
-            if (_clients.ContainsKey(client)) _clients[client] = (width, height);
+            if (_clients.TryGetValue(client, out var c)) _clients[client] = (width, height, c.OnBeat);
         }
+    }
+
+    /// <summary>
+    /// Whether a view takes its frames on the radio's drawing rhythm (<see cref="Controls.DrawClock"/>), asking for each
+    /// one with <see cref="RequestFrame"/>. While every view showing the visualizer does, it draws a frame only when
+    /// one is asked for, instead of at the frame rate chosen in Settings.
+    /// </summary>
+    public void SetClientOnBeat(object client, bool onBeat)
+    {
+        lock (_clientLock)
+        {
+            if (_clients.TryGetValue(client, out var c)) _clients[client] = (c.Width, c.Height, onBeat);
+        }
+    }
+
+    /// <summary>
+    /// A view on the radio's rhythm has just taken a frame: draws the next one, for its next beat. Two views showing
+    /// the visualizer at once take the same frame, and ask for the next one once between them.
+    /// </summary>
+    public void RequestFrame()
+    {
+        lock (_frameLock)
+        {
+            if (_requestedAfter == _frameId) return;
+            _requestedAfter = _frameId;
+        }
+        _frameWanted.Set();
     }
 
     private void StartThread()
@@ -211,6 +241,7 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
             if (_pm == IntPtr.Zero) throw new InvalidOperationException("projectM couldn't start.");
             if (Directory.Exists(TextureDir)) ProjectM.SetTextureSearchPaths(_pm, TextureDir);
             ProjectM.projectm_set_window_size(_pm, 256, 256);
+            _pmFps = 0;
             ProjectM.projectm_set_soft_cut_duration(_pm, 3);
             ProjectM.projectm_set_hard_cut_enabled(_pm, false);
             ProjectM.projectm_set_beat_sensitivity(_pm, 1.0f);
@@ -230,6 +261,7 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
             Gl.timeBeginPeriod(1);
             timerRaised = true;
             var clock = Stopwatch.StartNew();
+            var beatWaits = new WaitHandle[] { _frameWanted, _wake };
             double nextFrame = 0;
             double idleSince = -1;
             double lastAudio = 0, audioSince = -1;
@@ -239,7 +271,7 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
             while (!_shutdown)
             {
                 gl.PumpMessages();
-                var (width, height, clients) = WantedSize();
+                var (width, height, clients, onBeat) = WantedSize();
                 if (clients == 0)
                 {
                     if (IsRunning) SetRunning(false);
@@ -256,6 +288,13 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
                     continue;
                 }
                 idleSince = -1;
+                // projectM is told the frame rate it's drawn at, which some presets' movements depend on
+                int fps = onBeat ? (int)Math.Round(Controls.DrawClock.Rate) : Math.Clamp(_settings.Current.VisualizerFps, 15, 120);
+                if (fps != _pmFps)
+                {
+                    ProjectM.projectm_set_fps(_pm, fps);
+                    _pmFps = fps;
+                }
                 if (!IsRunning) SetRunning(true);
                 listening ??= audio.Acquire();
                 if (audio.Source != _audioSource)
@@ -336,6 +375,16 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
                     _frameId++;
                 }
 
+                if (onBeat)
+                {
+                    // Shown only on the see-through radio, which takes a frame on each beat of its drawing rhythm:
+                    // draw the next frame when it's asked for, rather than at a steady rate the radio would mostly
+                    // skip (or catch the same frame twice, unevenly). A command or a new view wakes it up too.
+                    WaitHandle.WaitAny(beatWaits, 500);
+                    nextFrame = clock.Elapsed.TotalMilliseconds;
+                    continue;
+                }
+
                 // pace to the chosen frame rate
                 double interval = 1000.0 / Math.Clamp(_settings.Current.VisualizerFps, 15, 120);
                 nextFrame += interval;
@@ -382,17 +431,18 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
         }
     }
 
-    private (int Width, int Height, int Clients) WantedSize()
+    /// <summary>The frame size the biggest view needs, how many views there are, and whether they're all on the radio's rhythm.</summary>
+    private (int Width, int Height, int Clients, bool OnBeat) WantedSize()
     {
         lock (_clientLock)
         {
-            if (_clients.Count == 0) return (0, 0, 0);
+            if (_clients.Count == 0) return (0, 0, 0, false);
             var biggest = _clients.Values.MaxBy(s => s.Width * s.Height);
             int maxSide = Math.Clamp(_settings.Current.VisualizerMaxSize, 256, 2560);
             double scale = Math.Min(1.0, (double)maxSide / Math.Max(biggest.Width, biggest.Height));
             int w = Math.Max(64, (int)(biggest.Width * scale)) & ~3;
             int h = Math.Max(64, (int)(biggest.Height * scale)) & ~3;
-            return (w, h, _clients.Count);
+            return (w, h, _clients.Count, _clients.Values.All(c => c.OnBeat));
         }
     }
 
@@ -404,7 +454,7 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
         int seconds = _settings.Current.VisualizerPresetSeconds;
         ProjectM.projectm_set_preset_duration(_pm, seconds > 0 ? seconds : 3600);
         ProjectM.projectm_set_preset_locked(_pm, _isLocked || seconds <= 0);
-        ProjectM.projectm_set_fps(_pm, Math.Clamp(_settings.Current.VisualizerFps, 15, 120));
+        _pmFps = 0; // set again with the frame rate it's drawn at
     }
 
     private void LoadPreset(bool forward, bool smooth)

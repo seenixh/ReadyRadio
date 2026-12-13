@@ -37,6 +37,7 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private readonly WidgetViewModel _vm;
     private readonly AlbumArtService _art;
+    private readonly LyricsService _lyrics;
     private readonly VisualizerService _vis;
     private SolidColorBrush _accent = new(AlbumArtService.DefaultAccent);
     private readonly DispatcherTimer _saveTimer;
@@ -56,7 +57,8 @@ public partial class ModernRadio : Window, IRadioWidget
         // one rides on a card of the same metal.
         _mover = new PieceMover(this, Body, 4, ApplyLayoutSettings,
             () => new BrushedPlate { ThemeKey = App.Instance.Settings.Current.VuMeterTheme }, (WidgetUnits.MapKey, WorldMapDeck), (WidgetUnits.MetersKey, MeterUnit),
-            (WidgetUnits.SpectrumKey, SpectrumUnit), (WidgetUnits.EqualizerKey, Equalizer), (WidgetUnits.RadioKey, RadioPart));
+            (WidgetUnits.SpectrumKey, SpectrumUnit), (WidgetUnits.EqualizerKey, Equalizer), (WidgetUnits.LyricsKey, LyricsUnit),
+            (WidgetUnits.RadioKey, RadioPart));
         _vm = vm;
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
@@ -64,6 +66,7 @@ public partial class ModernRadio : Window, IRadioWidget
         Back.Light = _backlight;
         _art = vm.Art;
         _vis = vm.Visualizer;
+        _lyrics = App.Instance.Lyrics;
         DataContext = vm;
         Resources["Accent"] = _accent;
         AccentBrush = _accent;
@@ -94,8 +97,12 @@ public partial class ModernRadio : Window, IRadioWidget
 
         vm.PropertyChanged += OnVmChanged;
         _art.PropertyChanged += OnArtChanged;
+        _lyrics.PropertyChanged += OnLyricsChanged;
+        _lyrics.Changed += OnLyricsFound;
+        App.Instance.WeatherReport.ReportChanged += OnForecastChanged;
         _vis.PropertyChanged += OnVisualizerChanged;
         vm.Player.PropertyChanged += OnPlayerChanged;
+        App.Instance.Recorder.PropertyChanged += OnRecorderChanged;
 
         Meters.GainSource = () => _vm.Player.OutputGain;
         Meters.ModeClicked += (_, _) => WidgetMenu.ToggleMeterMode();
@@ -112,6 +119,7 @@ public partial class ModernRadio : Window, IRadioWidget
         Spectrum.PatternClicked += (_, _) => WidgetMenu.NextSpectrumPattern();
         WidgetUnits.AttachSpectrumGrab(this, Spectrum);
         WidgetUnits.AttachMetersGrab(this, MeterUnit);
+        WidgetUnits.AttachLyricsGrab(this, LyricsUnit);
         Spectrum.ColorsChosen += (_, spec) => WidgetMenu.SetSpectrumColors(Spectrum.LookKey, spec);
         Spectrum.CustomColorsRequested += (_, _) => ColorWheelWindow.OpenBarColors(this, Spectrum.LookKey);
         Spectrum.BackgroundChosen += (_, spec) => WidgetMenu.SetSpectrumBackground(Spectrum.LookKey, spec);
@@ -135,6 +143,7 @@ public partial class ModernRadio : Window, IRadioWidget
         SetAccent(_art.Accent, animate: false);
         UpdateLogo();
         UpdateLive();
+        UpdateRecordKey();
 
         Loaded += (_, _) =>
         {
@@ -174,9 +183,10 @@ public partial class ModernRadio : Window, IRadioWidget
         Topmost = s.WidgetTopmost;
         ApplyPlate();
         WidgetUnits.Apply(this, RadioPart, MeterUnit, MeterUnit, Meters, SpectrumUnit, SpectrumUnit, Spectrum, Equalizer, Equalizer, WorldMapDeck, WorldMapDeck,
-            above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20), arrange: ArrangeFeet);
+            LyricsUnit, LyricsUnit, above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20), arrange: ArrangeFeet);
         UpdateScreenMode();
         WxButton.Visibility = s.WidgetWxKey ? Visibility.Visible : Visibility.Collapsed;
+        UpdateForecast();
         _mover?.Sync();
         _backlight?.Refresh();
     }
@@ -211,7 +221,7 @@ public partial class ModernRadio : Window, IRadioWidget
         RadioPart.Margin = new Thickness(20);
         if (!feet) return;
         const double rim = BrushedPlate.PieceRim, drop = BrushedPlate.FootDrop;
-        var units = new FrameworkElement[] { WorldMapDeck, MeterUnit, SpectrumUnit, Equalizer, RadioPart }
+        var units = new FrameworkElement[] { WorldMapDeck, MeterUnit, SpectrumUnit, Equalizer, LyricsUnit, RadioPart }
             .Where(u => u.Visibility == Visibility.Visible).OrderBy(Grid.GetRow).ToList();
         for (int i = 0; i < units.Count; i++)
             units[i].Margin = new Thickness(20, i == 0 ? rim : 2 * rim + drop, 20, i == units.Count - 1 ? rim + drop : 0);
@@ -225,7 +235,7 @@ public partial class ModernRadio : Window, IRadioWidget
     {
         var units = new List<Rect>();
         var plate = VisualTreeHelper.GetOffset(Plate);
-        foreach (var unit in new FrameworkElement[] { TitleBar, WorldMapDeck, MeterUnit, SpectrumUnit, Equalizer, RadioPart })
+        foreach (var unit in new FrameworkElement[] { TitleBar, WorldMapDeck, MeterUnit, SpectrumUnit, Equalizer, LyricsUnit, RadioPart })
         {
             if (unit.Visibility != Visibility.Visible || unit.ActualHeight < 1) continue;
             var at = VisualTreeHelper.GetOffset(unit) - plate;
@@ -268,8 +278,12 @@ public partial class ModernRadio : Window, IRadioWidget
         _saveTimer.Stop();
         _vm.PropertyChanged -= OnVmChanged;
         _art.PropertyChanged -= OnArtChanged;
+        _lyrics.PropertyChanged -= OnLyricsChanged;
+        _lyrics.Changed -= OnLyricsFound;
+        App.Instance.WeatherReport.ReportChanged -= OnForecastChanged;
         _vis.PropertyChanged -= OnVisualizerChanged;
         _vm.Player.PropertyChanged -= OnPlayerChanged;
+        App.Instance.Recorder.PropertyChanged -= OnRecorderChanged;
         RadioText.Changed -= OnTextColorChanged;
         App.Instance.Alerts.Changed -= OnAlertsChanged;
         _blink.Blink(false);
@@ -381,16 +395,237 @@ public partial class ModernRadio : Window, IRadioWidget
         ArtMode.IsChecked = !vis;
         VisMode.IsChecked = vis;
         _syncingMode = false;
-        // The visualizer only runs while there's something to listen to; otherwise the screen shows the station.
-        bool show = vis && _vm.Player.IsActive;
+        // The visualizer only runs while there's something to listen to; otherwise the screen shows the station. Under
+        // the forecast (while the weather plays), the visualizer on the picture would only play unseen: it rests.
+        _forecastWanted = ForecastWanted;
+        bool underForecast = ScreenSetting == "Visualizer" && _forecastWanted;
+        bool show = vis && _vm.Player.IsActive && !underForecast;
         Vis.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        PresetKeys.Visibility = vis && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        PresetKeys.Visibility = vis && _vis.IsAvailable && !underForecast ? Visibility.Visible : Visibility.Collapsed;
         UpdateKeepKeys();
         FillButton.Visibility = show && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
         BesideButton.Visibility = FillButton.Visibility;
         UpdateCoverButton();
         UpdatePresetText();
         UpdateFace(animate: IsVisible);
+        UpdateForecast();
+        UpdateLyrics();
+    }
+
+    private void OnLyricsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(LyricsService.OnArt) or nameof(LyricsService.OnVisualizer) or nameof(LyricsService.Side)) UpdateLyrics();
+    }
+
+    /// <summary>A side of the screen shows the lyrics only while a song has some: it's worked out again as they're found.</summary>
+    private void OnLyricsFound(object? sender, EventArgs e)
+    {
+        if (_lyrics.Side != null) UpdateLyrics();
+    }
+
+    /// <summary>
+    /// The screen is set to show the album art: its lyrics key and Y turn the lyrics over the art on and off.
+    /// Otherwise they turn those over the visualizer on and off.
+    /// </summary>
+    private static bool ArtLyricsKey => ScreenSetting == "Art";
+
+    /// <summary>A side of the screen applies but on the whole radio, where the visualizer covers both.</summary>
+    private bool SideApplies => _face != Face.WholeRadio;
+
+    /// <summary>The lyrics are on for what the screen shows now: on a side of it, or over the album art or the visualizer.</summary>
+    private bool ScreenLyricsOn => SideApplies && _lyrics.Side != null || (ArtLyricsKey ? _lyrics.OnArt : _lyrics.OnVisualizer);
+
+    // What Y (or the lyrics key) turned off, to turn back on with the next press
+    private (string? Side, bool Art, bool Vis)? _beforeY;
+
+    /// <summary>Y and the lyrics keys hide the lyrics on the screen, and bring them back as they were.</summary>
+    private void ToggleScreenLyrics()
+    {
+        bool modeOn(bool art, bool vis) => ArtLyricsKey ? art : vis;
+        void setMode(bool on)
+        {
+            if (ArtLyricsKey) _lyrics.OnArt = on;
+            else _lyrics.OnVisualizer = on;
+        }
+        if (ScreenLyricsOn)
+        {
+            _beforeY = (_lyrics.Side, _lyrics.OnArt, _lyrics.OnVisualizer);
+            if (SideApplies) _lyrics.Side = null;
+            setMode(false);
+        }
+        else if (_beforeY is { } was && (SideApplies && was.Side != null || modeOn(was.Art, was.Vis)))
+        {
+            _beforeY = null;
+            if (modeOn(was.Art, was.Vis)) setMode(true);
+            if (SideApplies && was.Side != null) _lyrics.Side = was.Side;
+        }
+        else setMode(true);
+    }
+
+    /// <summary>
+    /// The song's lyrics show over the visualizer while those are on: on the picture (beside the controls or on the
+    /// whole radio), or on the visualizer beside the album art. Those over the album art show on the picture while it
+    /// shows the art and the radio plays; beside the visualizer, only when the visualizer has none. The lyrics keys are
+    /// lit while theirs are on. The picture's key shows over the album art and on the whole radio, where there's room
+    /// for it: over the visualizer beside the controls its row of keys is full (Y and the right-click menu work there).
+    /// </summary>
+    private void UpdateLyrics()
+    {
+        bool beside = _face == Face.BesideArt, vis = Vis.Visibility == Visibility.Visible, playing = _vm.Player.IsActive;
+        bool visOnPicture = vis && !beside;
+        string? side = SideApplies ? _lyrics.Side : null;
+        bool picture, panel, backdrop = false, right = false;
+        if (side != null)
+        {
+            // A side of the screen is all the screen shows of the lyrics. In the album art's or the controls' place
+            // they show while the song has some (while the next song's are looked for, it stays as it was), so the
+            // art or the controls come back for a song without any; over the visualizer they show as they do there.
+            var state = _lyrics.State;
+            bool found = playing && (state == LyricsState.Found || state == LyricsState.Looking && _sideFound);
+            _sideFound = found;
+            bool left = side == LyricsService.Left;
+            picture = left && (visOnPicture || found);
+            backdrop = left && !visOnPicture && found;
+            panel = !left && beside;
+            right = !left && !beside && found;
+        }
+        else
+        {
+            _sideFound = false;
+            picture = _lyrics.OnVisualizer && visOnPicture
+                || _lyrics.OnArt && playing && (!vis || beside) && !(beside && _lyrics.OnVisualizer);
+            panel = _lyrics.OnVisualizer && beside;
+        }
+        PictureLyrics.Visibility = picture ? Visibility.Visible : Visibility.Collapsed;
+        PanelLyrics.Visibility = panel ? Visibility.Visible : Visibility.Collapsed;
+        ShowBackdrop(backdrop);
+        ShowLyricsRight(right);
+
+        bool art = ArtLyricsKey && _face == Face.Controls, on = ScreenLyricsOn;
+        LyricsButton.Visibility = art || vis && _face == Face.WholeRadio ? Visibility.Visible : Visibility.Collapsed;
+        LyricsButton.Tag = on ? "On" : null;
+        LyricsButton.ToolTip = on ? "Hide the lyrics (Y)" : art ? "Show the song's lyrics over the album art (Y)" : "Show the song's lyrics over the visualizer (Y)";
+        PanelLyricsButton.Tag = on ? "On" : null;
+        PanelLyricsButton.ToolTip = on ? "Hide the lyrics (Y)" : "Show the song's lyrics over the visualizer (Y)";
+        // Over the lyrics, the keys show only near the edges: work out again where the mouse is
+        if (Picture.IsMouseOver) ShowScreenKeys(PictureKeysWanted(Mouse.GetPosition(Picture)));
+        if (PanelPane.IsMouseOver) ShowPanelKeys(WantKeys(PanelPane, PanelLyrics, PanelTop, Mouse.GetPosition(PanelPane), PanelKeys));
+    }
+
+    // Whether a side of the screen had lyrics to show, while the next song's are looked for
+    private bool _sideFound;
+
+    /// <summary>
+    /// The lyrics in the album art's place cover it, on the picture's own dark: they fade in as they're found. While
+    /// the keys over the picture show, the art does too (it's what the cover keys are about).
+    /// </summary>
+    private void ShowBackdrop(bool show)
+    {
+        if (show == (LyricsBackdrop.Visibility == Visibility.Visible)) return;
+        LyricsBackdrop.BeginAnimation(OpacityProperty, null);
+        LyricsBackdrop.Opacity = 0;
+        LyricsBackdrop.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show && !_screenKeys) Fade(LyricsBackdrop, 1);
+    }
+
+    // The lyrics are in the controls' place, and whether the controls show over them now (while the mouse moves there)
+    private bool _sideRight, _sideControls;
+    // Where the wheel last scrolled them: the controls come back once the mouse moves on from there
+    private Point? _wheelAt;
+
+    private void ShowLyricsRight(bool show)
+    {
+        if (show == _sideRight) return;
+        _sideRight = show;
+        SidePane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        // With the mouse already over the controls (say, it just pressed next), they stay until it leaves
+        _sideControls = show && LedScreen.IsMouseOver && InSide(Mouse.GetPosition(LedScreen));
+        _wheelAt = null;
+        SidePane.IsHitTestVisible = !_sideControls;
+        SideLyrics.BeginAnimation(OpacityProperty, null);
+        SideLyrics.Opacity = _sideControls ? 0 : 1;
+        ApplyControls(animate: IsVisible);
+    }
+
+    private void ShowSideControls(bool show)
+    {
+        if (!_sideRight || show == _sideControls) return;
+        _sideControls = show;
+        SidePane.IsHitTestVisible = !show;
+        Fade(SideLyrics, show ? 0 : 1);
+        ApplyControls(animate: true);
+    }
+
+    private bool InSide(Point onScreen) => onScreen.X >= SidePane.Margin.Left && onScreen.X <= LedScreen.ActualWidth
+        && onScreen.Y >= 0 && onScreen.Y <= LedScreen.ActualHeight;
+
+    // What the controls were last faded to
+    private bool? _controlsTarget;
+
+    /// <summary>
+    /// The controls show while the screen is theirs: not while the visualizer takes their place, nor while the lyrics
+    /// do, unless the mouse is moving over them.
+    /// </summary>
+    private void ApplyControls(bool animate, TimeSpan delay = default)
+    {
+        bool shown = _face == Face.Controls && (!_sideRight || _sideControls);
+        InfoPanel.IsHitTestVisible = shown;
+        if (_controlsTarget == shown) return;
+        _controlsTarget = shown;
+        InfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(shown ? 1 : 0, TimeSpan.FromMilliseconds(animate ? 200 : 0))
+        {
+            BeginTime = delay,
+        });
+    }
+
+    private void LedScreen_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_sideRight || e.LeftButton == MouseButtonState.Pressed) return;
+        var at = e.GetPosition(LedScreen);
+        if (!InSide(at))
+        {
+            ShowSideControls(false);
+            return;
+        }
+        if (_wheelAt is { } wheel && (at - wheel).Length < 8) return;
+        _wheelAt = null;
+        ShowSideControls(true);
+    }
+
+    private void LedScreen_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _wheelAt = null;
+        ShowSideControls(false);
+    }
+
+    /// <summary>
+    /// The wheel scrolls the lyrics in the controls' place, also while the controls show over them (they make way),
+    /// but for the tuning bar and the volume fader, which it turns as always.
+    /// </summary>
+    private void LedScreen_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_sideRight) return;
+        var at = e.GetPosition(LedScreen);
+        if (!InSide(at) || _sideControls && (Tuner.IsMouseOver || VolumeFader.IsMouseOver)) return;
+        ShowSideControls(false);
+        _wheelAt = at;
+        SideLyrics.Wheel(e.Delta);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Whether the keys over the visualizer should show for the mouse at a point. Over the lyrics they show only while
+    /// the mouse is near them, at the top or the bottom, so the words in the middle can be read and scrolled; otherwise
+    /// whenever the mouse is over the screen.
+    /// </summary>
+    private static bool WantKeys(FrameworkElement pane, UIElement lyrics, FrameworkElement top, Point at, params FrameworkElement[] bottom)
+    {
+        if (!lyrics.IsVisible) return true;
+        double topEdge = top.TranslatePoint(new Point(0, top.ActualHeight), pane).Y + 6;
+        double bottomEdge = pane.ActualHeight;
+        foreach (var keys in bottom)
+            if (keys.IsVisible) bottomEdge = Math.Min(bottomEdge, keys.TranslatePoint(new Point(0, 0), pane).Y - 6);
+        return at.Y <= topEdge || at.Y >= bottomEdge;
     }
 
     /// <summary>
@@ -411,6 +646,7 @@ public partial class ModernRadio : Window, IRadioWidget
         _face = face;
         _faceShown = true;
         UpdatePictureClip();
+        UpdateForecast();
 
         // For the whole radio the picture grows across the screen; otherwise it draws back to its square
         var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
@@ -422,12 +658,8 @@ public partial class ModernRadio : Window, IRadioWidget
         FillKeys.Visibility = fillExtras;
 
         // The controls fade out as the visualizer takes their place, and back in once it has gone
-        bool controls = face == Face.Controls;
-        InfoPanel.IsHitTestVisible = controls;
-        InfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(controls ? 1 : 0, TimeSpan.FromMilliseconds(animate ? 220 : 0))
-        {
-            BeginTime = TimeSpan.FromMilliseconds(animate && controls && was == Face.WholeRadio ? 200 : 0),
-        });
+        if (face != Face.Controls) ShowLyricsRight(false);
+        ApplyControls(animate, TimeSpan.FromMilliseconds(animate && face == Face.Controls && was == Face.WholeRadio ? 200 : 0));
 
         // Beside the album art, the visualizer fades in where the controls were
         if (face == Face.BesideArt)
@@ -442,6 +674,10 @@ public partial class ModernRadio : Window, IRadioWidget
             PanelPane.Visibility = Visibility.Collapsed;
             PanelOverlay.BeginAnimation(OpacityProperty, null);
             PanelOverlay.Opacity = 0;
+            PanelOverlay.IsHitTestVisible = false;
+            _panelKeys = false;
+            PanelLyrics.BeginAnimation(OpacityProperty, null);
+            PanelLyrics.Opacity = 1;
         }
     }
 
@@ -449,6 +685,62 @@ public partial class ModernRadio : Window, IRadioWidget
     /// Rounds the picture's corners, except beside the visualizer: there the two meet edge to edge with no seam, and
     /// the screen's own rounded corners clip the outside ones.
     /// </summary>
+    /// <summary>
+    /// While the weather plays, the album art window shows the local forecast from the US National Weather Service, in
+    /// place of the station's logo or the visualizer (unless it's turned off, or the visualizer fills the whole radio).
+    /// Outside the United States, which the service doesn't cover, the picture stays as it was.
+    /// </summary>
+    private void UpdateForecast()
+    {
+        bool show = ForecastWanted && _face != Face.WholeRadio;
+        if (show == (ForecastCard.Visibility == Visibility.Visible)) return;
+        ForecastCard.BeginAnimation(OpacityProperty, null);
+        if (show)
+        {
+            ForecastCard.Opacity = 0;
+            ForecastCard.Visibility = Visibility.Visible;
+            ForecastCard.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(350)));
+        }
+        else ForecastCard.Visibility = Visibility.Collapsed;
+        // The keys over the picture leave with the forecast's coming, and come back with its going if the pointer's there
+        ShowScreenKeys(Picture.IsMouseOver && PictureKeysWanted(Mouse.GetPosition(Picture)));
+        // With the pointer still, a key's tip would stay open over the forecast for seconds
+        if (show && Picture.IsMouseOver) CloseTips();
+        UpdateCoverButton();
+        UpdatePresetText();
+    }
+
+    /// <summary>Closes the radio's tooltip that's showing, if any (tips show in windows of their own).</summary>
+    private void CloseTips()
+    {
+        foreach (PresentationSource source in PresentationSource.CurrentSources)
+        {
+            if (source.RootVisual is Visual root && FindTip(root, 4) is { IsOpen: true } tip && Window.GetWindow(tip.PlacementTarget ?? tip) is var owner
+                && (owner == null || owner == this))
+                tip.IsOpen = false;
+        }
+    }
+
+    private static ToolTip? FindTip(DependencyObject at, int depth)
+    {
+        if (at is ToolTip tip) return tip;
+        if (depth == 0) return null;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++)
+            if (FindTip(VisualTreeHelper.GetChild(at, i), depth - 1) is { } found) return found;
+        return null;
+    }
+
+    private bool ForecastWanted => App.Instance.Settings.Current.WeatherReportOnScreen && _vm.IsWeatherOn && App.Instance.WeatherReport.IsCovered;
+
+    // The area changed (into or out of the weather service's country, say)
+    private void OnForecastChanged(object? sender, EventArgs e)
+    {
+        if (ForecastWanted != _forecastWanted) UpdateScreenMode();
+    }
+
+    // Whether the forecast was wanted when the screen was last worked out
+    private bool _forecastWanted;
+
     private void UpdatePictureClip()
     {
         double radius = _face == Face.BesideArt ? 0 : 4;
@@ -477,7 +769,13 @@ public partial class ModernRadio : Window, IRadioWidget
             : _vis.Error;
         PanelPresetText.Text = preset;
         PanelPresetText.ToolTip = presetTip;
-        if (VisualizerMode)
+        // Over the forecast, neither the visualizer's preset nor the cover is showing
+        if (ForecastCard.Visibility == Visibility.Visible)
+        {
+            PresetText.Text = "";
+            PresetText.ToolTip = null;
+        }
+        else if (VisualizerMode)
         {
             PresetText.Text = preset;
             PresetText.ToolTip = presetTip;
@@ -495,9 +793,11 @@ public partial class ModernRadio : Window, IRadioWidget
     /// </summary>
     private void UpdateCoverButton()
     {
-        CoverButton.Visibility = !VisualizerMode && _art.CanFindAnother ? Visibility.Visible : Visibility.Collapsed;
+        // Over the forecast, there's no cover to find
+        bool art = !VisualizerMode && ForecastCard.Visibility != Visibility.Visible;
+        CoverButton.Visibility = art && _art.CanFindAnother ? Visibility.Visible : Visibility.Collapsed;
         CoverButton.ToolTip = _art.CoverNote is { } note ? $"{note}\nFind a different cover (C)" : "Find a different cover (C)";
-        SearchCoverButton.Visibility = !VisualizerMode && (_art.NeedsCover || (_art.HasArt && _art.CanSearchByName))
+        SearchCoverButton.Visibility = art && (_art.NeedsCover || (_art.HasArt && _art.CanSearchByName))
             ? Visibility.Visible : Visibility.Collapsed;
         SearchCoverButton.ToolTip = _art.HasArt
             ? "Wrong cover? Type the band and song to find the right one"
@@ -566,7 +866,35 @@ public partial class ModernRadio : Window, IRadioWidget
         LiveBadge.Visibility = _vm.Player.State == PlaybackState.Playing && !_vm.IsTuning ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void FadeOverlay(double to) => Fade(ScreenOverlay, to);
+    private void FadeOverlay(double to)
+    {
+        _screenKeys = to > 0;
+        // Hidden keys can't be clicked or show their tips (over the lyrics, in the middle of the picture)
+        ScreenOverlay.IsHitTestVisible = _screenKeys;
+        Fade(ScreenOverlay, to);
+        // The lyrics dim while the keys show over them, so the keys can be read; in the album art's place, the art shows
+        Fade(PictureLyrics, to > 0 ? LyricsUnderKeys : 1);
+        if (LyricsBackdrop.Visibility == Visibility.Visible) Fade(LyricsBackdrop, to > 0 ? 0 : 1);
+    }
+
+    private const double LyricsUnderKeys = 0.3;
+
+    // Whether the keys over the picture, and over the visualizer beside the album art, are showing
+    private bool _screenKeys, _panelKeys;
+
+    private void ShowScreenKeys(bool show)
+    {
+        if (show != _screenKeys) FadeOverlay(show ? 1 : 0);
+    }
+
+    private void ShowPanelKeys(bool show)
+    {
+        if (show == _panelKeys) return;
+        _panelKeys = show;
+        PanelOverlay.IsHitTestVisible = show;
+        Fade(PanelOverlay, show ? 1 : 0);
+        Fade(PanelLyrics, show ? LyricsUnderKeys : 1);
+    }
 
     private static void Fade(UIElement element, double to) =>
         element.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(160)));
@@ -596,6 +924,7 @@ public partial class ModernRadio : Window, IRadioWidget
                 break;
             case nameof(WidgetViewModel.IsWeatherOn):
                 UpdateWxLight();
+                UpdateScreenMode();
                 break;
         }
     }
@@ -699,6 +1028,7 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PlayerService.CurrentStation)) UpdateRecordKey();
         if (e.PropertyName == nameof(PlayerService.State))
         {
             UpdateLive();
@@ -746,15 +1076,49 @@ public partial class ModernRadio : Window, IRadioWidget
         }
     }
 
-    private void Screen_MouseEnter(object sender, MouseEventArgs e)
+    private void Screen_MouseEnter(object sender, MouseEventArgs e) => ShowScreenKeys(PictureKeysWanted(e.GetPosition(Picture)));
+
+    private void Screen_MouseMove(object sender, MouseEventArgs e)
     {
-        FadeOverlay(1);
+        if (PictureLyrics.IsVisible) ShowScreenKeys(PictureKeysWanted(e.GetPosition(Picture)));
     }
 
-    private void Screen_MouseLeave(object sender, MouseEventArgs e)
+    // No keys over the forecast: it has its own arrows
+    private bool PictureKeysWanted(Point at) =>
+        ForecastCard.Visibility != Visibility.Visible && WantKeys(Picture, PictureLyrics, ScreenTop, at, FillKeys, ModeSwitch);
+
+    private void Screen_MouseLeave(object sender, MouseEventArgs e) => ShowScreenKeys(false);
+
+    /// <summary>The wheel scrolls the lyrics anywhere over them, also over the keys at their top and bottom.</summary>
+    private void Screen_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        FadeOverlay(0);
+        // Over the forecast, the wheel goes through its parts
+        if (ForecastCard.IsVisible)
+        {
+            ForecastCard.Wheel(e.Delta);
+            e.Handled = true;
+            return;
+        }
+        if (!PictureLyrics.IsVisible) return;
+        PictureLyrics.Wheel(e.Delta);
+        e.Handled = true;
     }
+
+    private void PanelPane_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!PanelLyrics.IsVisible) return;
+        PanelLyrics.Wheel(e.Delta);
+        e.Handled = true;
+    }
+
+    private void PanelPane_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (PanelLyrics.IsVisible) ShowPanelKeys(WantKeys(PanelPane, PanelLyrics, PanelTop, e.GetPosition(PanelPane), PanelKeys));
+    }
+
+    private void Lyrics_Click(object sender, RoutedEventArgs e) => ToggleScreenLyrics();
+
+    private void PanelLyrics_Click(object sender, RoutedEventArgs e) => ToggleScreenLyrics();
 
     private void ArtMode_Checked(object sender, RoutedEventArgs e)
     {
@@ -771,8 +1135,9 @@ public partial class ModernRadio : Window, IRadioWidget
     private void Beside_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen(BesideArt);
     private void PanelToPicture_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen("Visualizer");
     private void PanelFill_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen(WholeRadio);
-    private void PanelPane_MouseEnter(object sender, MouseEventArgs e) => Fade(PanelOverlay, 1);
-    private void PanelPane_MouseLeave(object sender, MouseEventArgs e) => Fade(PanelOverlay, 0);
+    private void PanelPane_MouseEnter(object sender, MouseEventArgs e) =>
+        ShowPanelKeys(WantKeys(PanelPane, PanelLyrics, PanelTop, e.GetPosition(PanelPane), PanelKeys));
+    private void PanelPane_MouseLeave(object sender, MouseEventArgs e) => ShowPanelKeys(false);
     private void NextPreset_Click(object sender, RoutedEventArgs e) => _vis.NextPreset();
     private void PrevPreset_Click(object sender, RoutedEventArgs e) => _vis.PreviousPreset();
     private void Keep_Click(object sender, RoutedEventArgs e) => _vis.IsLocked = !_vis.IsLocked;
@@ -831,6 +1196,7 @@ public partial class ModernRadio : Window, IRadioWidget
             case Key.Z: ToggleFill(); break;
             case Key.C: _art.FindAnother(); break;
             case Key.L: Backlight.Toggle(); break;
+            case Key.Y: ToggleScreenLyrics(); break;
             case Key.T when Meters.IsVisible: WidgetMenu.ToggleMeterMode(); break;
             case Key.A when Spectrum.IsVisible: WidgetMenu.NextSpectrumLook(); break;
             case Key.P when Spectrum.IsVisible: WidgetMenu.NextSpectrumPattern(); break;
@@ -943,7 +1309,7 @@ public partial class ModernRadio : Window, IRadioWidget
         foreach (var (unit, kind) in new (FrameworkElement, BackUnit)[]
                  {
                      (WorldMapDeck, BackUnit.Map), (MeterUnit, BackUnit.Meters), (SpectrumUnit, BackUnit.Spectrum),
-                     (Equalizer, BackUnit.Equalizer), (RadioPart, BackUnit.Radio),
+                     (Equalizer, BackUnit.Equalizer), (LyricsUnit, BackUnit.Lyrics), (RadioPart, BackUnit.Radio),
                  })
         {
             if (unit.Visibility != Visibility.Visible || unit.ActualHeight < 1) continue;
@@ -1002,6 +1368,53 @@ public partial class ModernRadio : Window, IRadioWidget
     /// <summary>The power key (and the visualizer's play key): turns the radio on, or off.</summary>
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
 
+    // ------------------------------------------------------------------ recording
+
+    private void Record_Click(object sender, RoutedEventArgs e) => _ = WidgetMenu.ToggleRecordingAsync(_vm);
+
+    /// <summary>The record key's right-click menu: record, or record in a loop, and the recordings.</summary>
+    private void Record_MenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        // The radio's own font, like its other menus, not the key's icons
+        var menu = new ContextMenu { PlacementTarget = RecordKey, Placement = PlacementMode.Bottom, FontFamily = FontFamily, FontWeight = FontWeights.Normal };
+        WidgetMenu.FillRecordMenu(menu, _vm);
+        menu.IsOpen = true;
+    }
+
+    private void OnRecorderChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(StreamRecorder.IsRecording) or nameof(StreamRecorder.StatusText) or nameof(StreamRecorder.Loop))
+            UpdateRecordKey();
+    }
+
+    /// <summary>
+    /// The record key: a dim red dot, lit while the radio records, with what's being recorded in its tip. It stays
+    /// ready (the same red) while the radio's off, even with nothing tuned in: it turns the radio on and records. It
+    /// can't record a song from My music.
+    /// </summary>
+    private void UpdateRecordKey()
+    {
+        var recorder = App.Instance.Recorder;
+        bool on = recorder.IsRecording;
+        RecordDot.Fill = on ? RecordLit : RecordDim;
+        RecordDot.Opacity = on ? 1 : RecordDimOpacity;
+        RecordHalo.Opacity = on ? 1 : 0;
+        RecordKey.IsEnabled = on || _vm.Player.CurrentStation is not { IsLocal: true };
+        // Changed in place, so the tip doesn't flicker as the time ticks on
+        if (RecordKey.ToolTip is not TextBlock tip) RecordKey.ToolTip = tip = new TextBlock();
+        tip.Text = on
+            ? $"Recording {recorder.Station?.Name} · {recorder.ElapsedText} · {Infrastructure.FileSizeConverter.Format(recorder.BytesWritten)}" +
+              (recorder.Loop is { } loop ? $"\nErased and started over every {StreamRecorder.LoopText(loop)}" : "") +
+              "\nClick to stop, right-click for more"
+            : "Record what the radio plays\nRight-click to record in a loop";
+    }
+
+    private static readonly Brush RecordLit = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x30)));
+    // Not recording: the same red, unlit, still plainly red
+    private static readonly Brush RecordDim = Frozen(new SolidColorBrush(Color.FromRgb(0xC8, 0x3A, 0x31)));
+    private const double RecordDimOpacity = 0.7;
+
     /// <summary>A preset button: plays the station on it, or, with none, says how to put one on it.</summary>
     private void Preset_Click(object sender, RoutedEventArgs e)
     {
@@ -1016,8 +1429,8 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private async void PlayRandom()
     {
-        // With the visualizer on the whole radio, the notes go over its random key, the one in view
-        var key = _face == Face.WholeRadio ? FillRandomKey : RandomKey;
+        // With the visualizer in the controls' place, the notes go over its random key, the one in view
+        var key = _face switch { Face.WholeRadio => FillRandomKey, Face.BesideArt => PanelRandomKey, _ => RandomKey };
         if (await _vm.PlayRandomAsync(note => RadioPresets.ShowRandomNote(key, note)) is { } why)
             RadioPresets.ShowRandomNote(key, why);
     }
@@ -1032,20 +1445,34 @@ public partial class ModernRadio : Window, IRadioWidget
     private void VolumeDown_Click(object sender, RoutedEventArgs e) => StepVolume(-5);
     private void VolumeUp_Click(object sender, RoutedEventArgs e) => StepVolume(5);
 
+    /// <summary>The mute key over the visualizer beside the album art: mutes the radio, or unmutes it.</summary>
+    private void Mute_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.Player.IsMuted = !_vm.Player.IsMuted;
+        ShowVolume();
+    }
+
     /// <summary>
-    /// The volume keys over the visualizer on the whole radio, which hides the fader: they turn it down or up a step,
-    /// like ↓ and ↑, and the level shows beside them for a moment.
+    /// The volume keys over the visualizer in the controls' place, which hides the fader: they turn it down or up a
+    /// step, like ↓ and ↑, and the level shows beside them for a moment.
     /// </summary>
     private void StepVolume(int delta)
     {
         _vm.ChangeVolume(delta);
+        ShowVolume();
+    }
+
+    /// <summary>The level (or "Muted"), for a moment, beside the volume keys in view.</summary>
+    private void ShowVolume()
+    {
         var player = _vm.Player;
-        FillVolume.Text = player.IsMuted || player.Volume == 0 ? "Muted" : $"Volume {player.Volume}";
+        var note = _face == Face.BesideArt ? PanelVolume : FillVolume;
+        note.Text = player.IsMuted || player.Volume == 0 ? "Muted" : $"Volume {player.Volume}";
         var show = new DoubleAnimationUsingKeyFrames();
         show.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         show.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2))));
         show.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.6))));
-        FillVolume.BeginAnimation(OpacityProperty, show);
+        note.BeginAnimation(OpacityProperty, show);
     }
 
     // ------------------------------------------------------------------ the fader's knob mutes
@@ -1106,6 +1533,7 @@ public partial class ModernRadio : Window, IRadioWidget
         menu.Items.Add(Option("Spectrum analyzer", s.SpectrumAnalyzer, WidgetMenu.ToggleSpectrum, "S"));
         menu.Items.Add(Option("Equalizer", s.EqualizerUnit, WidgetMenu.ToggleEqualizer, "E"));
         menu.Items.Add(Option("World map", s.WidgetMap, WidgetMenu.ToggleMap, "W"));
+        menu.Items.Add(Option("Lyrics panel", _lyrics.InPanel, WidgetMenu.ToggleLyricsUnit));
         // The visualizer in the controls' place, with the album art staying beside it: only while it can run
         var beside = Option("Visualizer beside the album art", ScreenSetting == BesideArt, ToggleBesideArt,
             VisualizerRuns ? null : "while playing");

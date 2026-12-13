@@ -2,16 +2,17 @@ using System.Windows.Media;
 
 namespace InternetRadio.Controls;
 
-public enum FinishKind { Metal, Wood, Carbon }
+/// <summary>What a finish is: brushed metal, polished (shiny) metal, wood or carbon fiber.</summary>
+public enum FinishKind { Metal, Wood, Carbon, Polished }
 
 /// <summary>
-/// What the panel the radio's units sit in is made of: a brushed metal, a wood or carbon fiber. With no finish chosen ("Match", the
+/// What the panel the radio's units sit in is made of: a brushed or shiny metal, a wood or carbon fiber. With no finish chosen ("Match", the
 /// default) the panel takes the metal of the VU meters' look. A finish applies to the whole panel and to the labels
 /// printed on it, so they stay readable on light and dark finishes alike. The keys stay dark on every finish.
 /// </summary>
-/// <param name="Top">The metal's color at the top, the wood's lightest tone, or the shine on carbon fiber's tows that run across, where the light is on them.</param>
-/// <param name="Middle">The metal's color in the middle, the wood's main tone, or the shine on carbon fiber's tows that run down, where the light is on them.</param>
-/// <param name="Bottom">The metal's color at the bottom, the wood's darkest tone, or carbon fiber's shadow between its tows.</param>
+/// <param name="Top">The metal's color at the top (a shiny metal's brightest reflection), the wood's lightest tone, or the shine on carbon fiber's tows that run across, where the light is on them.</param>
+/// <param name="Middle">The metal's color in the middle (a shiny metal's own color), the wood's main tone, or the shine on carbon fiber's tows that run down, where the light is on them.</param>
+/// <param name="Bottom">The metal's color at the bottom (a shiny metal's darkest reflection), the wood's darkest tone, or carbon fiber's shadow between its tows.</param>
 /// <param name="Label">Text and markings printed on the panel.</param>
 /// <param name="Light">The finish is light, so whatever sits on it needs dark text.</param>
 public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color Top, Color Middle, Color Bottom,
@@ -35,6 +36,9 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
         Metal("Blue", "Blue anodized", 0x40619A, 0x2C4A7A, 0x1D3358, 0xCCDCF4, false),
         Metal("Red", "Red anodized", 0xA03238, 0x7E2228, 0x5A161B, 0xF6D0D3, false),
         Metal("Green", "Racing green", 0x31604A, 0x224836, 0x163325, 0xCBE8D6, false),
+        // Shiny metals, polished like a mirror
+        Polished("ShinyGold", "Shiny gold", 0xFFF2BE, 0xE3B23C, 0x86600F, 0x3A2A08, true),
+        Polished("ShinyCopper", "Shiny copper", 0xFFD6BA, 0xD27C4C, 0x763414, 0x3A1808, true),
         // Carbon fiber under a high-gloss coat: the colors are the sheen on the tows running across and down, and the black between
         new("Carbon", "Carbon fiber", FinishKind.Carbon, Hex(0xA4B3C9), Hex(0x637189), Hex(0x0A0B0E), Hex(0xC4CAD4), false),
         // Light woods
@@ -80,6 +84,9 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
 
     private static PanelFinish Metal(string key, string name, uint top, uint middle, uint bottom, uint label, bool light) =>
         new(key, name, FinishKind.Metal, Hex(top), Hex(middle), Hex(bottom), Hex(label), light);
+
+    private static PanelFinish Polished(string key, string name, uint brightest, uint color, uint darkest, uint label, bool light) =>
+        new(key, name, FinishKind.Polished, Hex(brightest), Hex(color), Hex(darkest), Hex(label), light);
 
     private static PanelFinish Wood(string key, string name, uint lightest, uint main, uint darkest, uint label, bool light) =>
         new(key, name, FinishKind.Wood, Hex(lightest), Hex(main), Hex(darkest), Hex(label), light);

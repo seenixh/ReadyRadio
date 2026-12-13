@@ -1097,13 +1097,21 @@ internal sealed class WaterfallDesign : SpectrumDesign
     public override int SettleFrames => Rows;
     public override Thickness PaddingFor(string pattern) => new(4, 4, 4, 4);
 
-    private static uint[] MakePalette((double, Color)[] heat)
+    private static uint[] MakePalette((double, Color)[] heat, bool seeThrough = false)
     {
         var p = new uint[256];
         for (int k = 0; k < 256; k++)
         {
-            var c = Gradient(heat, k / 255.0);
-            p[k] = 0xFF000000u | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+            double t = k / 255.0;
+            var c = Gradient(heat, t);
+            // With the visualizer behind it, the quiet parts fade away so it shows through, and the loud parts glow over it
+            uint alpha = 0xFF;
+            if (seeThrough)
+            {
+                double a = Math.Clamp((t - 0.06) / 0.5, 0, 1);
+                alpha = (uint)Math.Round(255 * a * a * (3 - 2 * a));
+            }
+            p[k] = (alpha << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
         }
         return p;
     }
@@ -1121,7 +1129,7 @@ internal sealed class WaterfallDesign : SpectrumDesign
         // A chosen background is the quiet end of the scale
         if (l.Background is { } bg)
             heat = heat.Select((stop, k) => k switch { 0 => (stop.Item1, bg), 1 => (stop.Item1, Mix(stop.Item2, bg, 0.6)), _ => stop }).ToArray();
-        _palette = l.Palette == null && l.Background == null ? OwnPalette : MakePalette(heat);
+        _palette = l.Palette == null && l.Background == null && !l.SeeThrough ? OwnPalette : MakePalette(heat, l.SeeThrough);
         _bitmap = new WriteableBitmap(l.Columns, Rows, 96, 96, PixelFormats.Bgra32, null);
         _pixels = new uint[l.Columns * Rows];
         Array.Fill(_pixels, _palette[0]);

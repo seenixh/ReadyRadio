@@ -45,11 +45,14 @@ public partial class App : Application
     public AlarmService Alarm { get; private set; } = null!;
     public HealthCheckService Health { get; private set; } = null!;
     public WeatherService Weather { get; private set; } = null!;
+    /// <summary>The local forecast, for the modern radio's screen while the weather plays.</summary>
+    public WeatherReportService WeatherReport { get; private set; } = null!;
     public WeatherAlertService Alerts { get; private set; } = null!;
     public LocalStationsService Local { get; private set; } = null!;
     public SongRatingsService Ratings { get; private set; } = null!;
     public StationRatingsService StationRatings { get; private set; } = null!;
     public AlbumArtService AlbumArt { get; private set; } = null!;
+    public LyricsService Lyrics { get; private set; } = null!;
     public VolumeLeveler Leveler { get; private set; } = null!;
     public LikedSongsService Liked { get; private set; } = null!;
     public RecordingScheduler Scheduler { get; private set; } = null!;
@@ -171,12 +174,14 @@ public partial class App : Application
         Weather = new WeatherService(Directory, Library, Settings, Http);
         Weather.Load();
         Alerts = new WeatherAlertService(Weather, Settings, Http);
+        WeatherReport = new WeatherReportService(Weather, Http);
         Local = new LocalStationsService(Directory, Library, Weather, Settings);
         Local.Load();
         Player.FindStation = id => Weather.Find(id) ?? Local.Find(id) ?? Music.FindStation(id);
         // Recently played keeps stations that aren't in the library, but not the weather band's
         Library.KeepsPlayOf = s => Weather.Find(s.Id) == null;
         AlbumArt = new AlbumArtService(Player, Settings, Http) { LocalArt = Music.GetCoverAsync };
+        Lyrics = new LyricsService(Player, AlbumArt, Settings, Http);
         Leveler = new VolumeLeveler(Player, Settings);
         Liked = new LikedSongsService(Player, AlbumArt);
         Liked.Load();
@@ -209,6 +214,9 @@ public partial class App : Application
                 Tray?.UpdateTooltip(Player.CurrentStation?.Name, Player.NowPlaying, Player.IsActive);
             if (args.PropertyName == nameof(PlayerService.CurrentStation) && Recorder.IsRecording &&
                 !ReferenceEquals(Recorder.Station, Player.CurrentStation))
+                FollowRecording();
+            // The radio switched off: the recording ends with it
+            if (args.PropertyName == nameof(PlayerService.State) && Player.State == PlaybackState.Stopped && Recorder.IsRecording)
                 Recorder.Stop();
         };
         SleepTimer.Elapsed += (_, _) => Tray?.Notify("Sleep timer", "Good night — the radio has been switched off.");
@@ -460,10 +468,14 @@ public partial class App : Application
         _mainWindow.Activate();
     }
 
-    public void ShowSettingsPage()
+    public void ShowSettingsPage() => ShowSettingsPage(null);
+
+    /// <summary>Opens Settings scrolled to one of its cards (such as "LyricsCard"), or at the top.</summary>
+    public void ShowSettingsPage(string? card)
     {
         ShowMainWindow();
         MainViewModel?.Navigate(ViewModels.SectionKind.Settings);
+        if (card != null) Views.SettingsView.ShowCard(card);
     }
 
     public void ShowWeatherPage()
@@ -495,6 +507,35 @@ public partial class App : Application
     {
         ShowMainWindow();
         MainViewModel?.Navigate(ViewModels.SectionKind.Local);
+    }
+
+    /// <summary>Opens the library on the Recordings page (from the radio's record key).</summary>
+    public void ShowRecordingsPage()
+    {
+        ShowMainWindow();
+        MainViewModel?.Navigate(ViewModels.SectionKind.Recordings);
+    }
+
+    /// <summary>
+    /// The radio tuned to another station while recording: the recording carries on with it, in a new file, in the same
+    /// loop if it was in one. A song from My music can't be recorded, so the recording stops there.
+    /// </summary>
+    private async void FollowRecording()
+    {
+        if (!Player.IsActive || Player.CurrentStation is not { IsLocal: false } next)
+        {
+            Recorder.Stop();
+            return;
+        }
+        try
+        {
+            await Recorder.StartAsync(next, Recorder.Loop);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't carry the recording on to the next station", ex);
+            Tray?.Notify("Recording stopped", $"Couldn't record {next.Name}: {ex.Message}");
+        }
     }
 
     /// <summary>Opens the library on the Favorites page (from a preset button's list of favorites).</summary>

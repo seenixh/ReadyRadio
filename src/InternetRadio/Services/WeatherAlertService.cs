@@ -179,6 +179,9 @@ public sealed class WeatherAlertService : ObservableObject
 
     public bool IsCovered => Covered.Contains(_weather.CountryCode);
 
+    /// <summary>Whether the US National Weather Service covers a country (by its code): the US and its territories.</summary>
+    public static bool Covers(string? countryCode) => countryCode != null && Covered.Contains(countryCode);
+
     /// <summary>The area as the service takes it: "latitude,longitude", or null when the area has no coordinates.</summary>
     private string? Point => _weather.HasCoordinates
         ? string.Create(CultureInfo.InvariantCulture, $"{_weather.Area.Latitude:0.0###},{_weather.Area.Longitude:0.0###}")

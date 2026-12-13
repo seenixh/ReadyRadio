@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -22,7 +23,6 @@ public partial class RadioWidget : Window, IRadioWidget
     private static readonly Brush ScaleInkOff = Frozen(new SolidColorBrush(Color.FromRgb(0x9C, 0x8A, 0x6C)));
 
     private readonly WidgetViewModel _vm;
-    private readonly DispatcherTimer _eyeTimer;
     private readonly DispatcherTimer _saveTimer;
     private readonly ToolTip _dialTip = new();
     private readonly Random _rng = new();
@@ -35,6 +35,14 @@ public partial class RadioWidget : Window, IRadioWidget
     private double _eyeOpen = 1, _eyeGlow = 0.2, _flicker;
     private double _phase;
 
+    // The magic eye and the scrolling song line move on the radio's drawing rhythm (DrawClock), on the same frames as
+    // its meters and analyzer: every change makes Windows redraw the whole see-through window
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private bool _ticking, _eyeMoving = true;
+    private long _beatSlot = -1, _eyeSlot = -1;
+    private double _eyeLast = -1;
+    private double _marqueeOverflow, _marqueeStart;
+
     private FrameworkElement? _dragKnob;
     private double _lastAngle;
     private double _knobAccum;
@@ -44,7 +52,8 @@ public partial class RadioWidget : Window, IRadioWidget
         InitializeComponent();
         // The grips sit on each piece's left edge: the cabinet's rim, or the plate's border around a unit
         _mover = new PieceMover(this, Root, 4, ApplyLayoutSettings, null, (WidgetUnits.MapKey, MapHost), (WidgetUnits.MetersKey, MeterHost),
-            (WidgetUnits.SpectrumKey, SpectrumHost), (WidgetUnits.EqualizerKey, EqualizerHost), (WidgetUnits.RadioKey, RadioPart));
+            (WidgetUnits.SpectrumKey, SpectrumHost), (WidgetUnits.EqualizerKey, EqualizerHost), (WidgetUnits.LyricsKey, LyricsHost),
+            (WidgetUnits.RadioKey, RadioPart));
         _vm = vm;
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
@@ -56,8 +65,6 @@ public partial class RadioWidget : Window, IRadioWidget
         Dial.PositionHovered += (_, f) => _dialTip.Content = _vm.StationTooltip(f);
         Dial.SetValue(Controls.TuningDial.NeedlePositionProperty, _vm.NeedlePosition);
 
-        _eyeTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(45) };
-        _eyeTimer.Tick += (_, _) => AnimateEye();
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _saveTimer.Tick += (_, _) =>
         {
@@ -66,6 +73,7 @@ public partial class RadioWidget : Window, IRadioWidget
         };
 
         vm.PropertyChanged += OnVmChanged;
+        vm.Player.PropertyChanged += OnPlayerChanged;
         vm.Recorder.PropertyChanged += OnRecorderChanged;
         ApplyPresetRows();
 
@@ -84,6 +92,7 @@ public partial class RadioWidget : Window, IRadioWidget
         Spectrum.PatternClicked += (_, _) => WidgetMenu.NextSpectrumPattern();
         WidgetUnits.AttachSpectrumGrab(this, Spectrum);
         WidgetUnits.AttachMetersGrab(this, MeterUnit);
+        WidgetUnits.AttachLyricsGrab(this, LyricsUnit);
         Spectrum.ColorsChosen += (_, spec) => WidgetMenu.SetSpectrumColors(Spectrum.LookKey, spec);
         Spectrum.CustomColorsRequested += (_, _) => ColorWheelWindow.OpenBarColors(this, Spectrum.LookKey);
         Spectrum.BackgroundChosen += (_, spec) => WidgetMenu.SetSpectrumBackground(Spectrum.LookKey, spec);
@@ -119,13 +128,9 @@ public partial class RadioWidget : Window, IRadioWidget
         {
             PlaceWindow();
             UpdateMarquee();
-            _eyeTimer.Start();
+            WakeEye();
         };
-        IsVisibleChanged += (_, _) =>
-        {
-            if (IsVisible) _eyeTimer.Start();
-            else _eyeTimer.Stop();
-        };
+        IsVisibleChanged += (_, _) => UpdateTicking();
         LocationChanged += (_, _) =>
         {
             if (!_positioned) return;
@@ -152,11 +157,13 @@ public partial class RadioWidget : Window, IRadioWidget
         SpectrumPlate.ThemeKey = s.VuMeterTheme;
         EqualizerPlate.ThemeKey = s.VuMeterTheme;
         MapPlate.ThemeKey = s.VuMeterTheme;
+        LyricsPlate.ThemeKey = s.VuMeterTheme;
         WidgetUnits.Apply(this, RadioPart, MeterHost, MeterUnit, Meters, SpectrumHost, SpectrumSlot, Spectrum, EqualizerHost, Equalizer, MapHost, WorldMapDeck,
+            LyricsHost, LyricsUnit,
             above: new Thickness(0, 0, 0, FootDrop), below: new Thickness(0, FootDrop, 0, 0));
         // The lowest piece stands on its feet too: they hang below it, so leave room for them in the layout or the
         // scaled window cuts them off
-        var pieces = new FrameworkElement[] { MapHost, MeterHost, SpectrumHost, EqualizerHost, RadioPart };
+        var pieces = new FrameworkElement[] { MapHost, MeterHost, SpectrumHost, EqualizerHost, LyricsHost, RadioPart };
         var lowest = pieces.Where(p => p.Visibility == Visibility.Visible).MaxBy(Grid.GetRow);
         RadioPart.Margin = new Thickness();
         if (lowest != null) lowest.Margin = new Thickness(0, lowest.Margin.Top, 0, FootDrop);
@@ -206,8 +213,11 @@ public partial class RadioWidget : Window, IRadioWidget
 
     protected override void OnClosed(EventArgs e)
     {
-        _eyeTimer.Stop();
+        _eyeMoving = false;
+        _marqueeOverflow = 0;
+        UpdateTicking();
         _vm.PropertyChanged -= OnVmChanged;
+        _vm.Player.PropertyChanged -= OnPlayerChanged;
         _vm.Recorder.PropertyChanged -= OnRecorderChanged;
         _vm.Art.PropertyChanged -= OnArtChanged;
         PanelFinish.Changed -= OnFinishChanged;
@@ -325,7 +335,7 @@ public partial class RadioWidget : Window, IRadioWidget
     /// </summary>
     private void ApplyTitleBar()
     {
-        var pieces = new FrameworkElement[] { MapHost, MeterHost, SpectrumHost, EqualizerHost, RadioPart };
+        var pieces = new FrameworkElement[] { MapHost, MeterHost, SpectrumHost, EqualizerHost, LyricsHost, RadioPart };
         bool shown = TitleBar.Visibility == Visibility.Visible;
         var top = shown ? pieces.Where(p => p.Visibility == Visibility.Visible).MinBy(Grid.GetRow) : null;
         bool onCabinet = top == RadioPart;
@@ -390,7 +400,11 @@ public partial class RadioWidget : Window, IRadioWidget
                 };
                 Dial.BeginAnimation(Controls.TuningDial.NeedlePositionProperty, anim);
                 break;
+            case nameof(WidgetViewModel.IsTuning):
+                WakeEye();
+                break;
             case nameof(WidgetViewModel.IsOn):
+                WakeEye();
                 UpdateOnState(animate: true);
                 Meters.IsActive = _vm.Player.IsActive;
                 Spectrum.IsActive = _vm.Player.IsActive;
@@ -514,27 +528,82 @@ public partial class RadioWidget : Window, IRadioWidget
         if (!rec) RecLamp.Opacity = 1;
     }
 
-    /// <summary>The magic eye flickers with "signal" while playing and sweeps while tuning or buffering.</summary>
-    private void AnimateEye()
+    private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
     {
-        _phase += 0.045;
+        if (e.PropertyName is nameof(PlayerService.State) or nameof(PlayerService.IsBusy) or nameof(PlayerService.IsActive)) WakeEye();
+    }
+
+    /// <summary>The eye has something new to show: playing, tuning or connecting, or the radio turned on or off.</summary>
+    private void WakeEye()
+    {
+        _eyeMoving = true;
+        UpdateTicking();
+    }
+
+    /// <summary>Follows the drawing rhythm while the eye or the song line is moving and the radio shows, and only then.</summary>
+    private void UpdateTicking()
+    {
+        bool want = IsVisible && (_eyeMoving || _marqueeOverflow > 0);
+        if (want == _ticking) return;
+        _ticking = want;
+        if (want)
+        {
+            _eyeLast = -1;
+            CompositionTarget.Rendering += OnTick;
+        }
+        else CompositionTarget.Rendering -= OnTick;
+    }
+
+    private void OnTick(object? sender, EventArgs e)
+    {
+        if (!DrawClock.Tick(e, ref _beatSlot)) return;
+        double now = _clock.Elapsed.TotalSeconds;
+        if (_marqueeOverflow > 0) Canvas.SetLeft(LineText, MarqueeLeft(now - _marqueeStart));
+        // The eye moves on every other frame of the rhythm at 30 a second: smooth enough for a glowing shadow
+        if (_eyeMoving && DrawClock.Tick(e, ref _eyeSlot, DrawClock.Rate >= 30 ? DrawClock.Rate / 2 : DrawClock.Rate))
+        {
+            double dt = _eyeLast < 0 ? 1 / 15.0 : Math.Clamp(now - _eyeLast, 0, 0.2);
+            _eyeLast = now;
+            if (!AnimateEye(dt))
+            {
+                _eyeMoving = false;
+                UpdateTicking();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The magic eye flickers with "signal" while playing and sweeps while tuning or buffering. It moves by the time
+    /// that has passed (<paramref name="dt"/> seconds), at the speed it had moving 22 times a second. Returns false
+    /// once it has settled and has nothing more to show.
+    /// </summary>
+    private bool AnimateEye(double dt)
+    {
+        double steps = dt / 0.045;
+        _phase += dt;
         var player = _vm.Player;
         double target;
+        bool lively = true;
         if (_vm.IsTuning) target = 0.55 + 0.4 * Math.Sin(_phase * 9);
         else if (player.State == PlaybackState.Playing)
         {
-            _flicker += (_rng.NextDouble() - 0.5) * 0.08;
-            _flicker = Math.Clamp(_flicker * 0.9, -0.06, 0.12);
+            _flicker += (_rng.NextDouble() - 0.5) * 0.08 * Math.Sqrt(steps);
+            _flicker = Math.Clamp(_flicker * Math.Pow(0.9, steps), -0.06, 0.12);
             target = 0.1 + _flicker;
         }
         else if (player.IsBusy) target = 0.55 + 0.3 * Math.Sin(_phase * 4);
-        else target = 1;
+        else
+        {
+            target = 1;
+            lively = false;
+        }
 
         double glowTarget = _vm.IsOn ? 1 : 0.18;
-        _eyeOpen += (target - _eyeOpen) * 0.25;
-        _eyeGlow += (glowTarget - _eyeGlow) * 0.08;
+        _eyeOpen += (target - _eyeOpen) * (1 - Math.Pow(0.75, steps));
+        _eyeGlow += (glowTarget - _eyeGlow) * (1 - Math.Pow(0.92, steps));
         if (Math.Abs(Eye.Openness - _eyeOpen) > 0.002) Eye.Openness = _eyeOpen;
         if (Math.Abs(Eye.Glow - _eyeGlow) > 0.002) Eye.Glow = _eyeGlow;
+        return lively || Math.Abs(target - _eyeOpen) > 0.002 || Math.Abs(glowTarget - _eyeGlow) > 0.002;
     }
 
     private void MarqueeHost_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateMarquee();
@@ -544,24 +613,31 @@ public partial class RadioWidget : Window, IRadioWidget
     /// </summary>
     private void UpdateMarquee()
     {
-        LineText.BeginAnimation(Canvas.LeftProperty, null);
+        _marqueeOverflow = 0;
         Canvas.SetLeft(LineText, 0);
         LineText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double overflow = LineText.DesiredSize.Width - MarqueeHost.ActualWidth;
-        if (overflow <= 2 || MarqueeHost.ActualWidth <= 0)
+        if (overflow <= 2 || MarqueeHost.ActualWidth <= 0) Canvas.SetLeft(LineText, Math.Max(0, -overflow / 2));
+        else
         {
-            Canvas.SetLeft(LineText, Math.Max(0, -overflow / 2));
-            return;
+            _marqueeOverflow = overflow;
+            _marqueeStart = _clock.Elapsed.TotalSeconds;
         }
+        UpdateTicking();
+    }
 
-        double scroll = overflow / 30.0;
-        var frames = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
-        frames.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-        frames.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.5))));
-        frames.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.5 + scroll))));
-        frames.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.5 + scroll))));
-        frames.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.5 + scroll + overflow / 120.0))));
-        LineText.BeginAnimation(Canvas.LeftProperty, frames);
+    /// <summary>
+    /// Where the song line that doesn't fit is, <paramref name="t"/> seconds after it started: still for 2.5 s, across
+    /// to its end at 30 pixels a second, still for 2 s, then back at 120 pixels a second, and round again.
+    /// </summary>
+    private double MarqueeLeft(double t)
+    {
+        double overflow = _marqueeOverflow, scroll = overflow / 30.0, back = overflow / 120.0;
+        t %= 4.5 + scroll + back;
+        if (t < 2.5) return 0;
+        if (t < 2.5 + scroll) return -overflow * (t - 2.5) / scroll;
+        if (t < 4.5 + scroll) return -overflow;
+        return -overflow * (1 - (t - 4.5 - scroll) / back);
     }
 
     // ------------------------------------------------------------------ input
@@ -664,6 +740,7 @@ public partial class RadioWidget : Window, IRadioWidget
             case Key.S: WidgetMenu.ToggleSpectrum(); break;
             case Key.E: WidgetMenu.ToggleEqualizer(); break;
             case Key.W: WidgetMenu.ToggleMap(); break;
+            case Key.Y: WidgetMenu.ToggleLyricsUnit(); break;
             case Key.L: Backlight.Toggle(); break;
             case Key.T when Meters.IsVisible: WidgetMenu.ToggleMeterMode(); break;
             case Key.A when Spectrum.IsVisible: WidgetMenu.NextSpectrumLook(); break;

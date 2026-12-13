@@ -3,7 +3,9 @@ namespace InternetRadio.Services.Visualizer;
 /// <summary>
 /// Works out the spectrum of the newest audio: a Hann-windowed FFT of the last 4096 samples (about 85 ms) of both
 /// channels at once. Results are power per FFT bin, in units of the signal's mean square, with the volume setting
-/// divided back out so the display doesn't shrink when the radio is turned down.
+/// divided back out so the display doesn't shrink when the radio is turned down. The FFT itself is shared: the
+/// analyzers, the equalizer's lights and the backlight all draw on the same frames, and each new piece of audio is
+/// analysed once for all of them.
 /// </summary>
 internal sealed class SpectrumAnalysis
 {
@@ -11,90 +13,134 @@ internal sealed class SpectrumAnalysis
     public const int Bins = Size / 2 + 1;
     public static double BinHz => (double)AudioTap.SampleRate / Size;
 
-    private readonly float[] _samples = new float[Size * 2];
-    private readonly double[] _re = new double[Size];
-    private readonly double[] _im = new double[Size];
-    private readonly double[] _window = new double[Size];
-    private readonly double[] _cos = new double[Size / 2];
-    private readonly double[] _sin = new double[Size / 2];
-    private readonly int[] _reverse = new int[Size];
-    private readonly double _scale;
     private long _lastFrames = -1;
 
     public double[] Left { get; } = new double[Bins];
     public double[] Right { get; } = new double[Bins];
 
-    public SpectrumAnalysis()
-    {
-        double sum = 0;
-        for (int i = 0; i < Size; i++)
-        {
-            _window[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (Size - 1));
-            sum += _window[i];
-        }
-        // A sine of amplitude A then reads A²/2 summed over its bins (the Hann window spreads it over 1.5 bins).
-        _scale = 2 / (sum * sum * 1.5);
-        for (int i = 0; i < Size / 2; i++)
-        {
-            _cos[i] = Math.Cos(2 * Math.PI * i / Size);
-            _sin[i] = -Math.Sin(2 * Math.PI * i / Size);
-        }
-        int bits = (int)Math.Log2(Size);
-        for (int i = 0; i < Size; i++)
-        {
-            int r = 0;
-            for (int b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
-            _reverse[i] = r;
-        }
-    }
-
     /// <summary>Analyses the newest audio. Returns false (and changes nothing) when no new sound has come in.</summary>
     public bool Update(AudioTap tap, double gain)
     {
-        long total = tap.ReadLatest(_samples, Size);
+        var fft = Fft.Shared;
+        long total = fft.Latest(tap);
         if (total == _lastFrames) return false;
         _lastFrames = total;
 
-        // Left goes in the real part and right in the imaginary part: one FFT does both channels.
-        for (int i = 0; i < Size; i++)
-        {
-            int j = _reverse[i];
-            _re[j] = _samples[2 * i] * _window[i];
-            _im[j] = _samples[2 * i + 1] * _window[i];
-        }
-        Transform();
-
-        double scale = _scale / Math.Max(gain * gain, 1e-10);
+        double scale = fft.Scale / Math.Max(gain * gain, 1e-10);
+        double[] left = fft.Left, right = fft.Right;
         for (int k = 0; k < Bins; k++)
         {
-            int nk = (Size - k) & (Size - 1);
-            double zr = _re[k], zi = _im[k], cr = _re[nk], ci = -_im[nk];
-            double lr = (zr + cr) * 0.5, li = (zi + ci) * 0.5;
-            double rr = (zi - ci) * 0.5, ri = (cr - zr) * 0.5;
-            Left[k] = (lr * lr + li * li) * scale;
-            Right[k] = (rr * rr + ri * ri) * scale;
+            Left[k] = left[k] * scale;
+            Right[k] = right[k] * scale;
         }
         return true;
     }
 
-    /// <summary>In-place radix-2 FFT of the bit-reversed data in _re/_im.</summary>
-    private void Transform()
+    /// <summary>The FFT of the newest audio, worked out once for everything on a thread that shows the spectrum.</summary>
+    private sealed class Fft
     {
-        for (int len = 2; len <= Size; len <<= 1)
+        [ThreadStatic] private static Fft? _shared;
+
+        public static Fft Shared => _shared ??= new Fft();
+
+        private readonly float[] _samples = new float[Size * 2];
+        private readonly double[] _re = new double[Size];
+        private readonly double[] _im = new double[Size];
+        private readonly double[] _window = new double[Size];
+        private readonly double[] _cos = new double[Size / 2];
+        private readonly double[] _sin = new double[Size / 2];
+        private readonly int[] _reverse = new int[Size];
+        private AudioTap? _tap;
+        private long _frames = -1;
+        private long _at;
+
+        /// <summary>Power per bin, before scaling: multiply by <see cref="Scale"/> (and divide out the volume).</summary>
+        public double[] Left { get; } = new double[Bins];
+        public double[] Right { get; } = new double[Bins];
+        public double Scale { get; }
+
+        public Fft()
         {
-            int half = len >> 1, step = Size / len;
-            for (int start = 0; start < Size; start += len)
+            double sum = 0;
+            for (int i = 0; i < Size; i++)
             {
-                for (int k = 0; k < half; k++)
+                _window[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (Size - 1));
+                sum += _window[i];
+            }
+            // A sine of amplitude A then reads A²/2 summed over its bins (the Hann window spreads it over 1.5 bins).
+            Scale = 2 / (sum * sum * 1.5);
+            for (int i = 0; i < Size / 2; i++)
+            {
+                _cos[i] = Math.Cos(2 * Math.PI * i / Size);
+                _sin[i] = -Math.Sin(2 * Math.PI * i / Size);
+            }
+            int bits = (int)Math.Log2(Size);
+            for (int i = 0; i < Size; i++)
+            {
+                int r = 0;
+                for (int b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+                _reverse[i] = r;
+            }
+        }
+
+        /// <summary>
+        /// Brings the analysis up to the newest audio, if any has come in, and returns how many frames of audio had
+        /// come in altogether when it was worked out (so a caller can tell whether it's new to it).
+        /// </summary>
+        public long Latest(AudioTap tap)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (ReferenceEquals(tap, _tap))
+            {
+                // Worked out a moment ago, for something else drawing on this frame: audio that came in since waits
+                // for the next frame, instead of being analysed again
+                if (now - _at < System.Diagnostics.Stopwatch.Frequency / 100) return _frames;
+                if (tap.TotalFrames == _frames) return _frames;
+            }
+            _tap = tap;
+            _frames = tap.ReadLatest(_samples, Size);
+            _at = now;
+
+            // Left goes in the real part and right in the imaginary part: one FFT does both channels.
+            for (int i = 0; i < Size; i++)
+            {
+                int j = _reverse[i];
+                _re[j] = _samples[2 * i] * _window[i];
+                _im[j] = _samples[2 * i + 1] * _window[i];
+            }
+            Transform();
+
+            for (int k = 0; k < Bins; k++)
+            {
+                int nk = (Size - k) & (Size - 1);
+                double zr = _re[k], zi = _im[k], cr = _re[nk], ci = -_im[nk];
+                double lr = (zr + cr) * 0.5, li = (zi + ci) * 0.5;
+                double rr = (zi - ci) * 0.5, ri = (cr - zr) * 0.5;
+                Left[k] = lr * lr + li * li;
+                Right[k] = rr * rr + ri * ri;
+            }
+            return _frames;
+        }
+
+        /// <summary>In-place radix-2 FFT of the bit-reversed data in _re/_im.</summary>
+        private void Transform()
+        {
+            for (int len = 2; len <= Size; len <<= 1)
+            {
+                int half = len >> 1, step = Size / len;
+                for (int start = 0; start < Size; start += len)
                 {
-                    double wr = _cos[k * step], wi = _sin[k * step];
-                    int a = start + k, b = a + half;
-                    double tr = _re[b] * wr - _im[b] * wi;
-                    double ti = _re[b] * wi + _im[b] * wr;
-                    _re[b] = _re[a] - tr;
-                    _im[b] = _im[a] - ti;
-                    _re[a] += tr;
-                    _im[a] += ti;
+                    for (int k = 0; k < half; k++)
+                    {
+                        double wr = _cos[k * step], wi = _sin[k * step];
+                        int a = start + k, b = a + half;
+                        double tr = _re[b] * wr - _im[b] * wi;
+                        double ti = _re[b] * wi + _im[b] * wr;
+                        _re[b] = _re[a] - tr;
+                        _im[b] = _im[a] - ti;
+                        _re[a] += tr;
+                        _im[a] += ti;
+                    }
                 }
             }
         }

@@ -18,9 +18,7 @@ internal static class IcyTitleReader
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.TryAddWithoutValidation("Icy-MetaData", "1");
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        using var response = await StreamRequest.GetAsync(http, url, "1", timeout.Token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) return (false, null);
 
         string? metaHeader = null;

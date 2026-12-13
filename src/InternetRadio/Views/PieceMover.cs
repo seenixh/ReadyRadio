@@ -125,6 +125,7 @@ internal sealed class PieceMover
         WidgetUnits.MetersKey => "the VU meters",
         WidgetUnits.SpectrumKey => "the spectrum analyzer",
         WidgetUnits.EqualizerKey => "the equalizer",
+        WidgetUnits.LyricsKey => "the lyrics panel",
         _ => "the radio",
     };
 

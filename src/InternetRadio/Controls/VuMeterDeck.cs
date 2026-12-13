@@ -1980,7 +1980,8 @@ public sealed class BrushedPlate : FrameworkElement
                 && Math.Abs(a.Width - b.Width) < 0.5 && Math.Abs(a.Height - b.Height) < 0.5;
             if (units.Length == _units.Length && units.Zip(_units).All(p => Near(p.First, p.Second))) return;
             _units = units;
-            if (_grooves || _feet) InvalidateVisual();
+            // A shiny metal shades the metal beside each unit
+            if (_grooves || _feet || PanelFinish.Current is { Kind: FinishKind.Polished }) InvalidateVisual();
         }
     }
 
@@ -2008,7 +2009,7 @@ public sealed class BrushedPlate : FrameworkElement
             Draw(dc, new Rect(0, 0, size.Width, size.Height + _below), theme, CornerRadius, false);
             dc.Pop();
         }
-        else Draw(dc, all, theme, CornerRadius, Screws);
+        else Draw(dc, all, theme, CornerRadius, Screws, _units);
         if (_grooves && _units.Length > 1) DrawGrooves(dc, all, VuMeterDeck.PlateFor(theme.Plate));
     }
 
@@ -2065,7 +2066,11 @@ public sealed class BrushedPlate : FrameworkElement
         }
     }
 
-    internal static void Draw(DrawingContext dc, Rect r, VuTheme theme, double radius, bool screws)
+    /// <summary>
+    /// The plate in <paramref name="r"/>, in the finish chosen or the meters' metal. <paramref name="units"/> are where
+    /// the units sit on it, for a shiny metal, which shades the metal beside each unit alike.
+    /// </summary>
+    internal static void Draw(DrawingContext dc, Rect r, VuTheme theme, double radius, bool screws, IReadOnlyList<Rect>? units = null)
     {
         var plate = VuMeterDeck.PlateFor(theme.Plate);
         var finish = PanelFinish.Current;
@@ -2077,14 +2082,29 @@ public sealed class BrushedPlate : FrameworkElement
             if (screws) DrawScrews(dc, r, plate);
             return;
         }
-        else
+        if (finish is { Kind: FinishKind.Polished }) DrawPolished(dc, r, radius, shape, finish, units);
+        else DrawBrushed(dc, r, shape, plate, finish == null && theme.Plate == VuPlate.Violet ? theme.Lcd : null);
+
+        // Bevel: light along the top edge, dark along the bottom
+        dc.DrawGeometry(null, VuMeterDeck.Pen(Color.FromArgb(plate.Light ? (byte)0xFF : (byte)0x26, 255, 255, 255), 1),
+            VuMeterDeck.Frozen(new RectangleGeometry(new Rect(r.X + 0.5, r.Y + 0.5, r.Width - 1, r.Height - 1), radius - 0.5, radius - 0.5)));
+        dc.DrawLine(VuMeterDeck.Pen(Color.FromArgb(0x60, 0, 0, 0), 1),
+            new Point(r.Left + radius, r.Bottom - 0.5), new Point(r.Right - radius, r.Bottom - 0.5));
+
+        if (screws) DrawScrews(dc, r, plate);
+    }
+
+    /// <summary>
+    /// Brushed metal: shading from its top color to its bottom one, a fine random line on every row of pixels, and a
+    /// soft sheen across it. <paramref name="haze"/> is Synthwave's neon, rising from the bottom edge.
+    /// </summary>
+    private static void DrawBrushed(DrawingContext dc, Rect r, Geometry shape, VuMeterDeck.PlateColors plate, Color? haze)
+    {
+        dc.DrawGeometry(VuMeterDeck.Frozen(new LinearGradientBrush
         {
-            dc.DrawGeometry(VuMeterDeck.Frozen(new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
-                GradientStops = { new GradientStop(plate.Top, 0), new GradientStop(plate.Middle, 0.5), new GradientStop(plate.Bottom, 1) },
-            }), null, shape);
-        }
+            StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+            GradientStops = { new GradientStop(plate.Top, 0), new GradientStop(plate.Middle, 0.5), new GradientStop(plate.Bottom, 1) },
+        }), null, shape);
 
         dc.PushClip(shape);
         // Brushing: a fine random line on every row of pixels
@@ -2106,24 +2126,76 @@ public sealed class BrushedPlate : FrameworkElement
                 new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.75),
             },
         }), null, shape);
-        if (finish == null && theme.Plate == VuPlate.Violet)
+        if (haze is { } neon)
         {
-            // Synthwave: a neon haze rising from the bottom edge
             dc.DrawRectangle(VuMeterDeck.Frozen(new LinearGradientBrush
             {
                 StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
-                GradientStops = { new GradientStop(VuMeterDeck.WithAlpha(theme.Lcd, 0), 0), new GradientStop(VuMeterDeck.WithAlpha(theme.Lcd, 0x2C), 1) },
+                GradientStops = { new GradientStop(VuMeterDeck.WithAlpha(neon, 0), 0), new GradientStop(VuMeterDeck.WithAlpha(neon, 0x2C), 1) },
             }), null, new Rect(r.Left, r.Bottom - 70, r.Width, 70));
         }
         dc.Pop();
+    }
 
-        // Bevel: light along the top edge, dark along the bottom
-        dc.DrawGeometry(null, VuMeterDeck.Pen(Color.FromArgb(plate.Light ? (byte)0xFF : (byte)0x26, 255, 255, 255), 1),
-            VuMeterDeck.Frozen(new RectangleGeometry(new Rect(r.X + 0.5, r.Y + 0.5, r.Width - 1, r.Height - 1), radius - 0.5, radius - 0.5)));
-        dc.DrawLine(VuMeterDeck.Pen(Color.FromArgb(0x60, 0, 0, 0), 1),
-            new Point(r.Left + radius, r.Bottom - 0.5), new Point(r.Right - radius, r.Bottom - 0.5));
+    /// <summary>
+    /// Metal polished like a mirror, with no brushing. Each unit on the panel catches the light the same way, so the metal
+    /// has the same colors beside every unit: a little lighter at the top of its band, its own color, deepening to its
+    /// darkest reflection at the bottom, where the light changes sharply, as on a mirror; and the wooden panels' varnish
+    /// shine across the top of the band. A panel with no units is one band.
+    /// </summary>
+    private static void DrawPolished(DrawingContext dc, Rect r, double radius, Geometry shape, PanelFinish metal, IReadOnlyList<Rect>? units)
+    {
+        Color bright = metal.Top, own = metal.Middle, deep = metal.Bottom;
+        var shading = VuMeterDeck.Frozen(new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+            GradientStops =
+            {
+                new GradientStop(PanelFinish.Mix(own, bright, 0.18), 0),
+                new GradientStop(own, 0.15),
+                new GradientStop(PanelFinish.Mix(own, deep, 0.72), 0.7),
+                new GradientStop(deep, 1),
+            },
+        });
+        var varnish = VuMeterDeck.Frozen(new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(metal.Light ? (byte)0x50 : (byte)0x3C, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(0, 255, 255, 255), 1),
+            },
+        });
+        dc.PushClip(shape);
+        foreach (var band in Bands(r, units))
+        {
+            dc.DrawRectangle(shading, null, band);
+            // The shine across the top of the band, curving away at its lower corners, as on the wooden panels
+            double shine = Math.Min(130, band.Height * 0.4);
+            dc.DrawGeometry(varnish, null, Shine(new Rect(band.X, band.Y, band.Width, shine), radius, 120 * shine / 130));
+        }
+        dc.Pop();
+    }
 
-        if (screws) DrawScrews(dc, r, plate);
+    /// <summary>
+    /// The panel cut level with the middle of each gap between its units, where the grooves go: a band for each unit,
+    /// or the whole panel when it has fewer than two.
+    /// </summary>
+    private static IEnumerable<Rect> Bands(Rect r, IReadOnlyList<Rect>? units)
+    {
+        var rows = units?.Where(u => u.Bottom > r.Top && u.Top < r.Bottom).OrderBy(u => u.Top).ToList();
+        if (rows is not { Count: > 1 })
+        {
+            yield return r;
+            yield break;
+        }
+        double top = r.Top;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            double bottom = i == rows.Count - 1 ? r.Bottom : Math.Round((rows[i].Bottom + rows[i + 1].Top) / 2);
+            if (bottom > top) yield return new Rect(r.Left, top, r.Width, bottom - top);
+            top = Math.Max(top, bottom);
+        }
     }
 
     private static void DrawScrews(DrawingContext dc, Rect r, VuMeterDeck.PlateColors plate)

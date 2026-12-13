@@ -8,7 +8,8 @@ namespace InternetRadio.Services;
 
 /// <summary>
 /// Records a station by saving its raw audio stream to disk (MP3/AAC/Ogg files play anywhere).
-/// Uses its own connection, so playback is unaffected.
+/// Uses its own connection, so playback is unaffected. Recording in a loop, once the recording has run its time a new
+/// one takes its place and it's erased, over and over until the recording is stopped.
 /// </summary>
 public sealed class StreamRecorder : ObservableObject
 {
@@ -21,6 +22,13 @@ public sealed class StreamRecorder : ObservableObject
     private bool _isRecording;
     private string? _currentFile;
     private Station? _station;
+    private TimeSpan? _loop;
+    // The loop's next recording, while it connects
+    private CancellationTokenSource? _connecting;
+    // A loop's recordings that a new one replaced, to erase once they're closed
+    private readonly HashSet<string> _erase = new(StringComparer.OrdinalIgnoreCase);
+    private bool _rotating;
+    private DateTime _rotateAgainAt;
 
     public StreamRecorder(HttpClient http, SettingsService settings)
     {
@@ -33,6 +41,8 @@ public sealed class StreamRecorder : ObservableObject
             OnPropertyChanged(nameof(ElapsedText));
             OnPropertyChanged(nameof(BytesWritten));
             OnPropertyChanged(nameof(StatusText));
+            if (IsRecording && Loop is { } loop && !_rotating && DateTime.Now - _startedAt >= loop && DateTime.Now >= _rotateAgainAt)
+                _ = RotateAsync();
         };
     }
 
@@ -48,9 +58,27 @@ public sealed class StreamRecorder : ObservableObject
     public string ElapsedText => TimeSpanConverter.Format(Elapsed);
     public long BytesWritten => Interlocked.Read(ref _bytes);
 
+    /// <summary>
+    /// Recording in a loop: how long each recording runs before a new one takes its place and it's erased; null for a
+    /// recording that runs until it's stopped.
+    /// </summary>
+    public TimeSpan? Loop
+    {
+        get => _loop;
+        private set { if (Set(ref _loop, value)) OnPropertyChanged(nameof(StatusText)); }
+    }
+
     public string StatusText => IsRecording
-        ? $"Recording {Station?.Name} · {ElapsedText} · {FileSizeConverter.Format(BytesWritten)}"
+        ? $"Recording {Station?.Name} · {ElapsedText} · {FileSizeConverter.Format(BytesWritten)}" + (Loop is { } loop ? $" · starts over every {LoopText(loop)}" : "")
         : "Not recording";
+
+    /// <summary>"30 minutes", "hour", "2 hours": for "starts over every …".</summary>
+    public static string LoopText(TimeSpan loop)
+    {
+        int minutes = (int)Math.Round(loop.TotalMinutes);
+        if (minutes >= 60 && minutes % 60 == 0) return minutes == 60 ? "hour" : $"{minutes / 60} hours";
+        return minutes == 1 ? "minute" : $"{minutes} minutes";
+    }
 
     public string Folder
     {
@@ -64,39 +92,93 @@ public sealed class StreamRecorder : ObservableObject
     /// <summary>Raised on the UI thread with the finished file path (or null) and an error message (or null).</summary>
     public event EventHandler<(string? File, string? Error)>? Finished;
 
-    public async Task StartAsync(Station station)
+    /// <summary>Raised on the UI thread when a loop's recording that a new one replaced has been erased.</summary>
+    public event EventHandler<string>? Erased;
+
+    /// <summary>Starts recording a station (stopping a recording already going), in a loop of the given length or not.</summary>
+    public Task StartAsync(Station station, TimeSpan? loop = null) => BeginAsync(station, loop, replacing: null);
+
+    /// <summary>Records in a loop of this length from now on, or (null) until stopped: for the recording going on.</summary>
+    public void SetLoop(TimeSpan? loop)
     {
-        if (IsRecording) Stop();
+        if (!IsRecording) return;
+        Loop = loop;
+        _rotateAgainAt = default;
+    }
+
+    public void Stop()
+    {
+        _cts?.Cancel();
+        _connecting?.Cancel();
+    }
+
+    /// <summary>Recording in a loop, its time is up: a new recording takes this one's place, and this one is erased.</summary>
+    private async Task RotateAsync()
+    {
+        if (Station is not { } station || CurrentFile is not { } old) return;
+        _rotating = true;
+        try
+        {
+            await BeginAsync(station, Loop, replacing: old);
+        }
+        catch (OperationCanceledException) when (!IsRecording) { } // stopped while the next one connected
+        catch (Exception ex)
+        {
+            // The station didn't answer: this recording goes on, and the loop tries again in a while
+            Log.Error("Couldn't start the loop's next recording", ex);
+            _rotateAgainAt = DateTime.Now.AddSeconds(30);
+        }
+        finally
+        {
+            _rotating = false;
+        }
+    }
+
+    private async Task BeginAsync(Station station, TimeSpan? loop, string? replacing)
+    {
         var cts = new CancellationTokenSource();
-        _cts = cts;
+        if (replacing == null)
+        {
+            if (IsRecording) Stop();
+            _cts = cts;
+        }
+        else _connecting = cts;
 
-        var url = await StreamResolver.ResolveAsync(_http, station.StreamUrl, cts.Token);
-        if (url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("This station uses HLS streaming, which can't be recorded.");
-
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.TryAddWithoutValidation("Icy-MetaData", "0");
         HttpResponseMessage response;
-        using (var connect = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
+        string ext;
+        try
         {
-            connect.CancelAfter(TimeSpan.FromSeconds(15));
-            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, connect.Token);
+            (response, ext) = await ConnectAsync(station, cts.Token);
         }
-        if (!response.IsSuccessStatusCode)
+        catch
+        {
+            if (replacing != null)
+            {
+                if (ReferenceEquals(_connecting, cts)) _connecting = null;
+            }
+            else if (ReferenceEquals(_cts, cts)) Ended();
+            throw;
+        }
+        // Stopped while it connected, or another recording started meanwhile
+        bool current = replacing != null ? ReferenceEquals(_connecting, cts) && IsRecording : ReferenceEquals(_cts, cts);
+        if (cts.IsCancellationRequested || !current)
         {
             response.Dispose();
-            throw new HttpRequestException($"The station refused the connection ({(int)response.StatusCode}).");
+            if (replacing != null && ReferenceEquals(_connecting, cts)) _connecting = null;
+            else if (replacing == null && ReferenceEquals(_cts, cts)) Ended();
+            return;
         }
-
-        var mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";
-        if (mediaType.Contains("mpegurl") || mediaType.StartsWith("text/html") || mediaType.Contains("dash"))
+        if (replacing != null)
         {
-            response.Dispose();
-            throw new NotSupportedException("This station's stream format can't be recorded.");
+            // The loop's last recording ends, and goes once it's closed
+            _connecting = null;
+            var old = _cts;
+            _cts = cts;
+            _erase.Add(replacing);
+            old?.Cancel();
         }
 
         Directory.CreateDirectory(Folder);
-        var ext = ExtensionFor(mediaType, station.Codec);
         var name = Sanitize($"{station.Name} {DateTime.Now:yyyy-MM-dd HH-mm-ss}") + ext;
         var path = Path.Combine(Folder, name);
 
@@ -104,6 +186,7 @@ public sealed class StreamRecorder : ObservableObject
         CurrentFile = path;
         _startedAt = DateTime.Now;
         Interlocked.Exchange(ref _bytes, 0);
+        Loop = loop;
         IsRecording = true;
         _clock.Start();
 
@@ -137,18 +220,63 @@ public sealed class StreamRecorder : ObservableObject
 
             await ui.InvokeAsync(() =>
             {
+                // A loop's recording that the next one replaced: erased, now that it's closed
+                if (_erase.Remove(path))
+                {
+                    try
+                    {
+                        File.Delete(path);
+                        Erased?.Invoke(this, path);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Couldn't erase the loop's last recording", ex);
+                    }
+                }
                 if (!ReferenceEquals(_cts, cts)) return;
-                _clock.Stop();
-                IsRecording = false;
-                _cts = null;
-                OnPropertyChanged(nameof(Elapsed));
-                OnPropertyChanged(nameof(ElapsedText));
+                Ended();
                 Finished?.Invoke(this, (path, error));
             });
         });
     }
 
-    public void Stop() => _cts?.Cancel();
+    // Nothing's recording now
+    private void Ended()
+    {
+        _clock.Stop();
+        _cts = null;
+        IsRecording = false;
+        Loop = null;
+        OnPropertyChanged(nameof(Elapsed));
+        OnPropertyChanged(nameof(ElapsedText));
+    }
+
+    private async Task<(HttpResponseMessage Response, string Extension)> ConnectAsync(Station station, CancellationToken token)
+    {
+        var url = await StreamResolver.ResolveAsync(_http, station.StreamUrl, token);
+        if (url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("This station uses HLS streaming, which can't be recorded.");
+
+        HttpResponseMessage response;
+        using (var connect = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            connect.CancelAfter(TimeSpan.FromSeconds(15));
+            response = await StreamRequest.GetAsync(_http, url, "0", connect.Token);
+        }
+        if (!response.IsSuccessStatusCode)
+        {
+            response.Dispose();
+            throw new HttpRequestException($"The station refused the connection ({(int)response.StatusCode}).");
+        }
+
+        var mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";
+        if (mediaType.Contains("mpegurl") || mediaType.StartsWith("text/html") || mediaType.Contains("dash"))
+        {
+            response.Dispose();
+            throw new NotSupportedException("This station's stream format can't be recorded.");
+        }
+        return (response, ExtensionFor(mediaType, station.Codec));
+    }
 
     private static string ExtensionFor(string mediaType, string? codec)
     {

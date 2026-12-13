@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 namespace InternetRadio.Controls;
 
 /// <summary>A unit on the modern radio, for drawing its back.</summary>
-public enum BackUnit { Radio, Map, Meters, Spectrum, Equalizer }
+public enum BackUnit { Radio, Map, Meters, Spectrum, Equalizer, Lyrics }
 
 /// <summary>
 /// The back of the modern radio, for the battery easter egg. It's the same plate in the same finish, with the back
@@ -626,7 +626,7 @@ public sealed class RadioBack : FrameworkElement
         if (size.Width < 1 || size.Height < 1) return;
         var all = new Rect(size);
         var theme = VuTheme.Find(_themeKey);
-        BrushedPlate.Draw(dc, all, theme, VuMeterDeck.WindowRadius, screws: false);
+        BrushedPlate.Draw(dc, all, theme, VuMeterDeck.WindowRadius, screws: false, _parts.Select(p => p.Bounds).ToList());
         foreach (var (unit, bounds) in _parts) DrawBackCover(dc, unit, bounds);
         if (_grooves && _parts.Length > 1) DrawGrooves(dc, all, VuMeterDeck.PlateFor(theme.Plate));
         DrawStrip(dc, size);
@@ -1010,6 +1010,7 @@ public sealed class RadioBack : FrameworkElement
             case BackUnit.Meters: DrawMetersBack(dc, b); break;
             case BackUnit.Spectrum: DrawSpectrumBack(dc, b); break;
             case BackUnit.Equalizer: DrawEqualizerBack(dc, b); break;
+            case BackUnit.Lyrics: DrawLyricsBack(dc, b); break;
         }
     }
 
@@ -1147,6 +1148,13 @@ public sealed class RadioBack : FrameworkElement
     }
 
     /// <summary>The equalizer's back: just its label.</summary>
+    /// <summary>The lyrics panel's back: its label, in the middle (it grows taller, so the label stays a label's size).</summary>
+    private void DrawLyricsBack(DrawingContext dc, Rect b)
+    {
+        var label = new Rect(Math.Round(b.X + b.Width * 0.38), Math.Round(b.Y + (b.Height - 56) / 2), Math.Round(b.Width * 0.24), 56);
+        DrawSticker(dc, label, new[] { "LYRICS DISPLAY", "MODEL LD-1", "5V ⎓ 0.2A" });
+    }
+
     private void DrawEqualizerBack(DrawingContext dc, Rect b)
     {
         double cy = b.Y + b.Height / 2;

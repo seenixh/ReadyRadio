@@ -438,6 +438,29 @@
             </Viewbox>
         </Grid>
 
+        <!-- Lyrics panel (optional), on its own plate like the meters -->
+        <Grid x:Name="LyricsHost" Grid.Row="7" Width="600" Margin="0,14,0,0" Visibility="Collapsed"
+              MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+            <Grid.ContextMenu>
+                <ContextMenu />
+            </Grid.ContextMenu>
+            <!-- Feet: it stands on the piece below, like the radio -->
+            <Border Style="{StaticResource LeftFoot}" />
+            <Border Style="{StaticResource RightFoot}" />
+            <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
+                </Border.Effect>
+            </Border>
+            <Viewbox Stretch="Uniform">
+                <!-- As tall as the panel, which its grab bar makes taller or shorter -->
+                <Grid Width="640">
+                    <controls:BrushedPlate x:Name="LyricsPlate" />
+                    <controls:LyricsDeck x:Name="LyricsUnit" Margin="20" />
+                </Grid>
+            </Viewbox>
+        </Grid>
+
         <Grid x:Name="RadioPart" Grid.Row="5">
         <!-- Feet -->
         <Border Style="{StaticResource LeftFoot}" />

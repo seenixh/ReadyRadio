@@ -98,6 +98,26 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <!-- A key over the visualizer that turns something on, such as the lyrics: in the accent color while it's on -->
+        <Style x:Key="GlassToggle" TargetType="Button" BasedOn="{StaticResource GlassSmall}">
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="On">
+                    <Setter Property="Foreground" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- The mute key over the visualizer: in the accent color while the radio is muted -->
+        <Style x:Key="GlassMute" TargetType="Button" BasedOn="{StaticResource GlassSmall}">
+            <Setter Property="Content" Value="&#xE74F;" />
+            <Setter Property="ToolTip" Value="Mute" />
+            <Setter Property="AutomationProperties.Name" Value="Mute" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Player.IsMuted}" Value="True">
+                    <Setter Property="Foreground" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Setter Property="ToolTip" Value="Muted: click to unmute" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
 
         <!-- The keys' colors, like a modern head unit's: gloss black keys, the same whatever the panel's finish. The
              face is black, a touch lighter at the top and catching a little light again at its foot. -->
@@ -233,14 +253,18 @@
             </Style.Triggers>
         </Style>
 
-        <!-- POWER: a key like the others, with the power symbol (drawn, so it stays smooth at any size), which lights in
-             the accent color while the radio plays. It turns the radio on and off. -->
-        <Style x:Key="PowerKey" TargetType="Button" BasedOn="{StaticResource IconKey}">
-            <Setter Property="ToolTip" Value="Play (Space)" />
+        <!-- The like key's heart, drawn (the icon font's has a thin line that can't be made heavier) -->
+        <Geometry x:Key="HeartShape">M 8,14 C 6.2,12.7 1,9.3 1,5.1 C 1,2.8 2.7,1.2 4.8,1.2 C 6.2,1.2 7.3,2 8,3.1 C 8.7,2 9.8,1.2 11.2,1.2 C 13.3,1.2 15,2.8 15,5.1 C 15,9.3 9.8,12.7 8,14 Z</Geometry>
+
+        <!-- POWER: a key like Options, joined to it, with the power symbol (drawn, so it stays smooth at any size), which
+             lights in the accent color while the radio plays. It turns the radio on and off. -->
+        <Style x:Key="PowerKey" TargetType="Button" BasedOn="{StaticResource PanelKey}">
+            <Setter Property="Padding" Value="9,3,9,4" />
+            <Setter Property="ToolTip" Value="Turn the radio on (Space)" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Player.IsActive}" Value="True">
                     <Setter Property="Foreground" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    <Setter Property="ToolTip" Value="Stop (Space)" />
+                    <Setter Property="ToolTip" Value="Turn the radio off (Space)" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -497,6 +521,7 @@
                                     AutomationProperties.Name="Equalizer" />
             <controls:MapDeck x:Name="WorldMapDeck" Grid.Row="1" Margin="20,20,20,0" Visibility="Collapsed"
                               AutomationProperties.Name="World map" />
+            <controls:LyricsDeck x:Name="LyricsUnit" Grid.Row="7" Margin="20,0,20,20" Visibility="Collapsed" />
 
             <!-- ============ The radio: one LCD screen behind glass ============ -->
             <!-- Its height, and the square picture's, follow the preset rows shown: see SizeScreen -->
@@ -512,13 +537,22 @@
                 </Border>
                 <Border CornerRadius="9" BorderBrush="#1AFFFFFF" BorderThickness="1" Margin="1" IsHitTestVisible="False" />
 
-                <Grid x:Name="LedScreen" Margin="6">
+                <Grid x:Name="LedScreen" Margin="6" MouseMove="LedScreen_MouseMove" MouseLeave="LedScreen_MouseLeave"
+                      PreviewMouseWheel="LedScreen_PreviewMouseWheel">
                     <Grid.Background>
                         <RadialGradientBrush Center="0.62,0.4" GradientOrigin="0.62,0.4" RadiusX="0.7" RadiusY="1.2">
                             <GradientStop Color="#FF11141B" Offset="0" />
                             <GradientStop Color="#FF050609" Offset="1" />
                         </RadialGradientBrush>
                     </Grid.Background>
+
+                    <!--
+                        The lyrics in the controls' place (Lyrics, Radio screen: Right), under the controls: they show
+                        again while the mouse moves over them, and the wheel scrolls the lyrics
+                    -->
+                    <Grid x:Name="SidePane" Margin="218,0,0,0" Background="Transparent" Visibility="Collapsed">
+                        <controls:LyricsPanel x:Name="SideLyrics" TextSize="13.5" TopRoom="12" />
+                    </Grid>
 
                     <!-- ============ What's playing and the controls ============ -->
                     <Grid x:Name="InfoPanel" Margin="230,8,10,4">
@@ -531,16 +565,24 @@
 
                         <!-- Header: the band, the position in it, and the radio's options -->
                         <DockPanel Margin="0,1,1,0">
-                            <!-- What the radio shows, the backlight and keeping it on top: ticked in one menu -->
+                            <!-- What the radio shows, the backlight and keeping it on top: ticked in one menu; and the power
+                                 key joined to it, in the top right corner -->
                             <ContentControl DockPanel.Dock="Right" Style="{StaticResource KeyBar}">
-                                <Button x:Name="OptionsButton" Style="{StaticResource PanelKey}"
-                                        Click="Options_Click" ToolTip="Choose what the radio shows" AutomationProperties.Name="Radio options">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="Options" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="8.5" Margin="6,2,0,0"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="OptionsButton" Style="{StaticResource PanelKey}" Margin="0,0,1,0"
+                                            Click="Options_Click" ToolTip="Choose what the radio shows" AutomationProperties.Name="Radio options">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Options" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="8.5" Margin="6,2,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="PowerButton" Style="{StaticResource PowerKey}" Click="Power_Click" AutomationProperties.Name="Power">
+                                        <Path Data="{StaticResource PowerSymbol}" Width="10" Height="11" Stretch="Uniform"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Button>
+                                </StackPanel>
                             </ContentControl>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,0,0">
                                 <ContentControl Style="{StaticResource KeyBar}">
@@ -623,9 +665,10 @@
                                               IsOn="{Binding IsOn}" Accent="{DynamicResource Accent}"
                                               MouseWheel="Tuner_MouseWheel" />
 
-                        <!-- Transport: one bar of gloss black keys, split by thin seams: previous, power (which turns the
-                             radio on and off), next, favorite, like and random (which plays one of your stations, picked
-                             at random; right-click it to choose the countries it picks from), with the preset buttons 1
+                        <!-- Transport: one bar of gloss black keys, split by thin seams: previous, record (which records what
+                             the radio plays; right-click it to record in a loop), next, favorite, like and random (which
+                             plays one of your stations, picked at random; right-click it to choose the countries it picks
+                             from), with the preset buttons 1
                              to 6 joined under them, one under each, and a second row of them (7 to 12) under those when
                              it's on. A fader for the volume, centered on the keys and the preset rows, takes the rest of
                              the row: scrolling over it turns the volume, and a click on its knob mutes the radio. -->
@@ -635,20 +678,44 @@
                                     <StackPanel Orientation="Horizontal">
                                         <Button Style="{StaticResource IconKey}" Content="&#xE892;" ToolTip="Previous station (←)" Click="Prev_Click"
                                                 AutomationProperties.Name="Previous station" />
-                                        <Button Style="{StaticResource PowerKey}" Margin="1,0,0,0" Click="Power_Click"
-                                                AutomationProperties.Name="Power">
-                                            <Path Data="{StaticResource PowerSymbol}" Width="14" Height="15" Stretch="Uniform"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                  StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        <!-- RECORD: a red dot, dim until the radio records and lit while it does -->
+                                        <Button x:Name="RecordKey" Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Record_Click"
+                                                ContextMenuOpening="Record_MenuOpening" AutomationProperties.Name="Record">
+                                            <Grid Width="12" Height="12">
+                                                <Ellipse x:Name="RecordHalo" Margin="-7" Fill="#FFFF3B30" Opacity="0" IsHitTestVisible="False">
+                                                    <Ellipse.OpacityMask>
+                                                        <RadialGradientBrush>
+                                                            <GradientStop Color="#B0000000" Offset="0.3" />
+                                                            <GradientStop Color="#00000000" Offset="1" />
+                                                        </RadialGradientBrush>
+                                                    </Ellipse.OpacityMask>
+                                                </Ellipse>
+                                                <Ellipse x:Name="RecordDot" Fill="#FFC83A31" Opacity="0.7" />
+                                            </Grid>
                                         </Button>
                                         <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Content="&#xE893;" Click="Next_Click"
                                                 ToolTip="Next station (→)" AutomationProperties.Name="Next station" />
                                         <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Fav_Click"
                                                 Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)"
                                                 AutomationProperties.Name="Favorite" />
+                                        <!-- Like: a drawn heart with a heavier line than the icon font's, filled once the song is liked -->
                                         <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
-                                                Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
-                                                ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Like this song" />
+                                                ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Like this song">
+                                            <Path Data="{StaticResource HeartShape}" Width="15" Height="13.4" Stretch="Uniform"
+                                                  StrokeThickness="2" StrokeLineJoin="Round"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                                <Path.Style>
+                                                    <Style TargetType="Path">
+                                                        <Setter Property="Fill" Value="Transparent" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Liked.IsCurrentLiked}" Value="True">
+                                                                <Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Path.Style>
+                                            </Path>
+                                        </Button>
                                         <Button x:Name="RandomKey" Style="{StaticResource IconKey}" Margin="1,0,0,0" Content="&#xE8B1;" Click="Random_Click"
                                                 ContextMenuOpening="Random_MenuOpening" ToolTip="{Binding RandomToolTip}"
                                                 AutomationProperties.Name="Random station" />
@@ -691,7 +758,8 @@
                     <!-- ============ Picture: album art, the station's logo or the visualizer ============ -->
                     <!-- It spreads across the whole screen when the visualizer fills the radio -->
                     <Grid x:Name="Picture" Width="212" HorizontalAlignment="Left" Background="#FF0C0C10"
-                          MouseEnter="Screen_MouseEnter" MouseLeave="Screen_MouseLeave"
+                          MouseEnter="Screen_MouseEnter" MouseLeave="Screen_MouseLeave" MouseMove="Screen_MouseMove"
+                          PreviewMouseWheel="Screen_PreviewMouseWheel"
                           MouseLeftButtonDown="Screen_MouseLeftButtonDown">
 
                         <!-- No cover: the station's logo on a tinted card -->
@@ -713,8 +781,17 @@
 
                         <controls:VisualizerView x:Name="Vis" Visibility="Collapsed" />
 
+                        <!-- While the weather plays: the local forecast, in the album art's or the visualizer's place -->
+                        <controls:WeatherCard x:Name="ForecastCard" Visibility="Collapsed" />
+
+                        <!-- The lyrics in the album art's place (Lyrics, Radio screen: Left) cover it, but for while the keys show -->
+                        <Border x:Name="LyricsBackdrop" Background="#FF0C0C10" Visibility="Collapsed" IsHitTestVisible="False" />
+
+                        <!-- The song's lyrics over the visualizer or the album art, while they're on there (Y) -->
+                        <controls:LyricsPanel x:Name="PictureLyrics" Visibility="Collapsed" TopRoom="14" />
+
                         <!-- Controls that appear on hover; always light, on the dark picture -->
-                        <Grid x:Name="ScreenOverlay" Opacity="0">
+                        <Grid x:Name="ScreenOverlay" Opacity="0" IsHitTestVisible="False">
                             <Grid.Resources>
                                 <SolidColorBrush x:Key="Ink" Color="#F2FFFFFF" />
                                 <SolidColorBrush x:Key="InkSoft" Color="#C8FFFFFF" />
@@ -739,7 +816,7 @@
                                 </Border.Background>
                             </Border>
                             <!-- The top: the preset's name (or a note about the cover) on a line of its own, the keys under it -->
-                            <StackPanel Margin="8,6,6,0">
+                            <StackPanel x:Name="ScreenTop" Margin="8,6,6,0">
                                 <TextBlock x:Name="PresetText" Style="{StaticResource HoverInfo}" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                     <!-- Don't like the cover? The next one found for the song -->
@@ -766,6 +843,9 @@
                                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                                     </Button>
+                                    <!-- The song's lyrics over the album art, or over the visualizer on the whole radio -->
+                                    <Button x:Name="LyricsButton" Style="{StaticResource GlassToggle}" Content="&#xE90B;"
+                                            Click="Lyrics_Click" AutomationProperties.Name="Lyrics" />
                                     <Button Style="{StaticResource GlassSmall}" Content="&#xE740;"
                                             ToolTip="Full-screen visualizer (F11)" Click="FullScreen_Click" />
                                 </StackPanel>
@@ -798,6 +878,16 @@
                                  buttons in the middle (with the second row's, when it's on), and the volume on the right,
                                  which shows the level for a moment, since the fader is hidden under the visualizer -->
                             <Grid x:Name="FillKeys" Grid.Row="2" VerticalAlignment="Bottom" Margin="8,0,8,44" Visibility="Collapsed">
+                                <!-- Favorite and like, on the left -->
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                    <Button Style="{StaticResource GlassSmall}" Click="Fav_Click"
+                                            Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)"
+                                            AutomationProperties.Name="Favorite" />
+                                    <Button Style="{StaticResource GlassSmall}" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
+                                            Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
+                                            ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True"
+                                            AutomationProperties.Name="Like this song" />
+                                </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                     <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[0]}" Click="Preset_Click" />
                                     <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[1]}" Click="Preset_Click" />
@@ -841,9 +931,12 @@
                                         VerticalAlignment="Bottom" Margin="0,0,8,9" Visibility="Collapsed">
                                 <Button Style="{StaticResource GlassSmall}" Content="&#xE892;" ToolTip="Previous station (←)"
                                         Click="Prev_Click" />
-                                <Button Style="{StaticResource GlassSmall}" Click="Power_Click"
-                                        Content="{Binding Player.IsActive, Converter={StaticResource PlayGlyph}}"
-                                        ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" />
+                                <Button Style="{StaticResource GlassSmall}" Click="Power_Click" ToolTip="Power (Space)"
+                                        AutomationProperties.Name="Power">
+                                    <Path Data="{StaticResource PowerSymbol}" Width="14" Height="15" Stretch="Uniform"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Button>
                                 <Button Style="{StaticResource GlassSmall}" Content="&#xE893;" ToolTip="Next station (→)"
                                         Click="Next_Click" />
                                 <!-- Plays a station picked at random; right-click it to choose what it picks from -->
@@ -852,7 +945,7 @@
                                         AutomationProperties.Name="Random station" />
                             </StackPanel>
 
-                            <Border Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" CornerRadius="13"
+                            <Border x:Name="ModeSwitch" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" CornerRadius="13"
                                     Background="#59000000" Padding="2">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton x:Name="ArtMode" Style="{StaticResource Segment}" GroupName="ScreenMode"
@@ -879,12 +972,16 @@
                          soft edges side by side would let the dark screen show through as a thin line); the screen's own
                          rounded corners clip its far side -->
                     <Grid x:Name="PanelPane" Margin="210,0,0,0" Background="Black" Visibility="Collapsed" Opacity="0"
-                          MouseEnter="PanelPane_MouseEnter" MouseLeave="PanelPane_MouseLeave"
+                          MouseEnter="PanelPane_MouseEnter" MouseLeave="PanelPane_MouseLeave" MouseMove="PanelPane_MouseMove"
+                          PreviewMouseWheel="PanelPane_PreviewMouseWheel"
                           MouseLeftButtonDown="Screen_MouseLeftButtonDown" ClipToBounds="True">
                         <controls:VisualizerView x:Name="PanelVis" />
 
+                        <!-- The song's lyrics over the visualizer, while they're on (Y) -->
+                        <controls:LyricsPanel x:Name="PanelLyrics" Visibility="Collapsed" TopRoom="14" />
+
                         <!-- On hover: the preset, what's playing, and the basic controls -->
-                        <Grid x:Name="PanelOverlay" Opacity="0">
+                        <Grid x:Name="PanelOverlay" Opacity="0" IsHitTestVisible="False">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
@@ -901,7 +998,7 @@
                                 </Border.Background>
                             </Border>
                             <!-- The top: the preset's name on a line of its own, the keys under it -->
-                            <StackPanel Margin="8,6,6,0">
+                            <StackPanel x:Name="PanelTop" Margin="8,6,6,0">
                                 <TextBlock x:Name="PanelPresetText" Style="{StaticResource HoverInfo}" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                     <StackPanel Orientation="Horizontal" Margin="0,0,4,0">
@@ -925,6 +1022,8 @@
                                               Data="M4,3 L1,6 L4,9 M1,6 H6 M12,3 L15,6 L12,9 M15,6 H10"
                                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                                     </Button>
+                                    <Button x:Name="PanelLyricsButton" Style="{StaticResource GlassToggle}" Content="&#xE90B;"
+                                            Click="PanelLyrics_Click" AutomationProperties.Name="Lyrics" />
                                     <Button Style="{StaticResource GlassSmall}" Content="&#xE740;"
                                             ToolTip="Full-screen visualizer (F11)" Click="FullScreen_Click" />
                                     <Button Style="{StaticResource GlassSmall}" Content="&#xE711;"
@@ -939,15 +1038,74 @@
                                 <TextBlock Text="{Binding ModernSubtitle}" Foreground="{DynamicResource InkSoft}" FontSize="11"
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
+                            <!-- Above them: favorite and like, the preset buttons (with the second row's, when it's on),
+                                 and mute and the volume, whose level shows for a moment, since the fader is hidden -->
+                            <Grid x:Name="PanelKeys" Grid.Row="2" VerticalAlignment="Bottom" Margin="8,0,8,44">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                    <Button Style="{StaticResource GlassSmall}" Click="Fav_Click"
+                                            Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)"
+                                            AutomationProperties.Name="Favorite" />
+                                    <Button Style="{StaticResource GlassSmall}" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
+                                            Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
+                                            ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True"
+                                            AutomationProperties.Name="Like this song" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                                    <StackPanel Orientation="Horizontal">
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[0]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[1]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[2]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[3]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[4]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[5]}" Click="Preset_Click" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal"
+                                                Visibility="{Binding SecondPresetRow, Converter={StaticResource BoolToVis}}">
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[6]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[7]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[8]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[9]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[10]}" Click="Preset_Click" />
+                                            <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[11]}" Click="Preset_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
+                                    <TextBlock x:Name="PanelVolume" Foreground="{DynamicResource Ink}" FontSize="11.5" FontWeight="SemiBold"
+                                               HorizontalAlignment="Right" Margin="0,0,6,0" Opacity="0" IsHitTestVisible="False">
+                                        <TextBlock.Effect>
+                                            <DropShadowEffect ShadowDepth="0" BlurRadius="5" Opacity="0.75" Color="Black" />
+                                        </TextBlock.Effect>
+                                    </TextBlock>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource GlassMute}" Click="Mute_Click" />
+                                        <Button Style="{StaticResource GlassSmall}" Content="&#xE993;" ToolTip="Volume down (↓)"
+                                                Click="VolumeDown_Click" AutomationProperties.Name="Volume down" />
+                                        <Button Style="{StaticResource GlassSmall}" Content="&#xE995;" ToolTip="Volume up (↑)"
+                                                Click="VolumeUp_Click" AutomationProperties.Name="Volume up" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
                             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                         Margin="0,0,8,9">
                                 <Button Style="{StaticResource GlassSmall}" Content="&#xE892;" ToolTip="Previous station (←)"
                                         Click="Prev_Click" />
-                                <Button Style="{StaticResource GlassSmall}" Click="Power_Click"
-                                        Content="{Binding Player.IsActive, Converter={StaticResource PlayGlyph}}"
-                                        ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" />
+                                <Button Style="{StaticResource GlassSmall}" Click="Power_Click" ToolTip="Power (Space)"
+                                        AutomationProperties.Name="Power">
+                                    <Path Data="{StaticResource PowerSymbol}" Width="14" Height="15" Stretch="Uniform"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Button>
                                 <Button Style="{StaticResource GlassSmall}" Content="&#xE893;" ToolTip="Next station (→)"
                                         Click="Next_Click" />
+                                <!-- Plays a station picked at random; right-click it to choose what it picks from -->
+                                <Button x:Name="PanelRandomKey" Style="{StaticResource GlassSmall}" Content="&#xE8B1;" Click="Random_Click"
+                                        ContextMenuOpening="Random_MenuOpening" ToolTip="{Binding RandomToolTip}"
+                                        AutomationProperties.Name="Random station" />
                             </StackPanel>
                         </Grid>
                     </Grid>

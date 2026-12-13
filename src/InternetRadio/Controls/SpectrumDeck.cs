@@ -89,6 +89,12 @@ public sealed class SpectrumDeck : FrameworkElement
     private bool _canStretch = true, _captions = true;
     private Thickness _stripReach;
 
+    // The visualizer, playing behind the bars while the radio plays (see ShowVisualizer): over the display's
+    // background, under its bars and glass
+    private readonly VisualizerView _visualizer = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false, Opacity = 0.5 };
+    private bool _showVisualizer;
+    private double _visualizerOpacity = 0.5;
+
     // The grab bar at the middle of the top edge, shown with the keys: drag it up to make the display taller
     private readonly Border _grab, _grabPill;
     private bool _stretching;
@@ -202,6 +208,9 @@ public sealed class SpectrumDeck : FrameworkElement
     {
         _children = new VisualCollection(this);
         _children.Add(_background);
+        _children.Add(_visualizer);
+        AutomationProperties.SetName(_visualizer, "Visualizer behind the bars");
+        _visualizer.Clip = Frozen(new RectangleGeometry(new Rect(FaceRect.Size), 4, 4));
         _litClip.Children.Add(_lit);
         _children.Add(_litClip);
         _children.Add(_frame);
@@ -295,6 +304,7 @@ public sealed class SpectrumDeck : FrameworkElement
     private void Resized()
     {
         _faceClip = Frozen(new RectangleGeometry(FaceRect, 4, 4));
+        _visualizer.Clip = Frozen(new RectangleGeometry(new Rect(FaceRect.Size), 4, 4));
         InvalidateMeasure();
         if (_design != null) Paint();
     }
@@ -402,8 +412,40 @@ public sealed class SpectrumDeck : FrameworkElement
             if (value == _isActive) return;
             _isActive = value;
             UpdateRunning();
+            UpdateVisualizer();
         }
     }
+
+    /// <summary>
+    /// Whether the visualizer plays behind the bars, over the display's background, while the radio plays. The
+    /// waterfall's quiet parts turn see-through for it.
+    /// </summary>
+    public bool ShowVisualizer
+    {
+        get => _showVisualizer;
+        set
+        {
+            if (value == _showVisualizer) return;
+            _showVisualizer = value;
+            UpdateVisualizer();
+            if (_design != null) Paint();
+        }
+    }
+
+    /// <summary>How strongly the visualizer shows behind the bars, from 0.1 (faint) to 1 (in place of the background).</summary>
+    public double VisualizerOpacity
+    {
+        get => _visualizerOpacity;
+        set
+        {
+            _visualizerOpacity = Math.Clamp(double.IsFinite(value) ? value : 0.5, 0.1, 1);
+            _visualizer.Opacity = _visualizerOpacity;
+        }
+    }
+
+    // The visualizer only runs while the radio plays: stopped, the display shows its own background
+    private void UpdateVisualizer() =>
+        _visualizer.Visibility = _showVisualizer && _isActive ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
     /// The bar colors chosen for each look, by look: a preset's key, "Album" or three colors. A look that isn't in it
@@ -507,12 +549,14 @@ public sealed class SpectrumDeck : FrameworkElement
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        _visualizer.Measure(FaceRect.Size);
         _keys.Measure(new Size(_width, _height));
         return new(_width, _height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        _visualizer.Arrange(FaceRect);
         _keys.Arrange(new Rect(0, 0, _width, _height));
         return new(_width, _height);
     }
@@ -1142,7 +1186,10 @@ public sealed class SpectrumDeck : FrameworkElement
         _paintedBack = ShownBackground;
         var palette = SpectrumPalette.Resolve(_paintedSpec, _albumColor);
         var background = SpectrumBackground.Resolve(_paintedBack, _albumColor);
-        _layout = new SpectrumLayout(_design, _pattern, FaceRect, _bands.Centers, _albumColor, palette, background, _pixelsPerDip);
+        _layout = new SpectrumLayout(_design, _pattern, FaceRect, _bands.Centers, _albumColor, palette, background, _pixelsPerDip)
+        {
+            SeeThrough = _showVisualizer,
+        };
         _design.Prepare(_layout);
 
         DrawStill();
@@ -1277,6 +1324,12 @@ internal sealed class SpectrumLayout
 {
     private readonly double[] _centers;
 
+    /// <summary>
+    /// The visualizer plays behind the bars: a look that fills its display with its picture (the waterfall) lets it
+    /// show through the quiet parts.
+    /// </summary>
+    public bool SeeThrough { get; init; }
+
     public SpectrumLayout(SpectrumDesign design, string pattern, Rect face, double[] centers, Color accent, SpectrumPalette? palette,
         Color? background, double pixelsPerDip)
     {
@@ -1390,10 +1443,16 @@ internal static class DrawClock
     public static int Valid(int fps) => fps is 15 or 20 or 30 ? fps : 30;
 
     /// <summary>True on the first rendering frame of each 1/30 s.</summary>
-    public static bool Tick(EventArgs e, ref long lastSlot)
+    public static bool Tick(EventArgs e, ref long lastSlot) => Tick(e, ref lastSlot, Rate);
+
+    /// <summary>
+    /// True on the first rendering frame of each 1/<paramref name="rate"/> s, for something that changes less often.
+    /// At half the rate (or a third), it changes on every other frame of the rhythm (or every third), never in between.
+    /// </summary>
+    public static bool Tick(EventArgs e, ref long lastSlot, double rate)
     {
         var time = e is RenderingEventArgs r ? r.RenderingTime : TimeSpan.FromTicks(Stopwatch.GetTimestamp() * TimeSpan.TicksPerSecond / Stopwatch.Frequency);
-        long slot = (long)(time.TotalSeconds * Rate);
+        long slot = (long)(time.TotalSeconds * rate);
         if (slot == lastSlot) return false;
         lastSlot = slot;
         return true;

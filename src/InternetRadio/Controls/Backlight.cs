@@ -562,8 +562,19 @@ public sealed class Backlight : IDisposable
 
     // ------------------------------------------------------------------ drawing
 
-    /// <summary>A still light needs drawing only when something changes; the rest run 30 times a second.</summary>
-    private bool Moves => Settings.BacklightEffect != "Steady" || FindEffect(Settings.BacklightEffect).Music;
+    /// <summary>
+    /// Whether the light changes from frame to frame. A still light needs drawing only when something changes, and so
+    /// does a music effect while nothing plays, as it glows softly and steadily then; the rest run on the radio's
+    /// drawing rhythm.
+    /// </summary>
+    private bool Moves => Settings.BacklightEffect != "Steady" && !(Effect.Music && !_player.IsActive && !_hearing);
+
+    /// <summary>
+    /// How many times a second the light changes: as often as the radio's units while it plays, and half as often
+    /// (15, and never under 10) while nothing plays, when the light's big window behind the radio is most of what the
+    /// radio costs. The effects move by the time that has passed, so they keep their speed.
+    /// </summary>
+    private double FrameRate => _player.IsActive ? DrawClock.Rate : Math.Min(DrawClock.Rate, Math.Max(10, DrawClock.Rate / 2));
 
     private void StartFrames()
     {
@@ -582,7 +593,7 @@ public sealed class Backlight : IDisposable
 
     private void OnFrame(object? sender, EventArgs e)
     {
-        if (!DrawClock.Tick(e, ref _slot)) return;
+        if (!DrawClock.Tick(e, ref _slot, FrameRate)) return;
         if (!Moves)
         {
             StopFrames();

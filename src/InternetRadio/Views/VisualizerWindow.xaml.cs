@@ -19,6 +19,7 @@ public partial class VisualizerWindow : Window
     private readonly PlayerService _player;
     private readonly AlbumArtService _art;
     private readonly VisualizerService _vis;
+    private readonly LyricsService _lyrics;
     private readonly DispatcherTimer _hideTimer;
     private readonly Rect _screen;
     private Point _lastMouse = new(double.NaN, double.NaN);
@@ -31,6 +32,7 @@ public partial class VisualizerWindow : Window
         _player = _app.Player;
         _art = _app.AlbumArt;
         _vis = _app.Visualizer;
+        _lyrics = _app.Lyrics;
 
         // Open on the same screen as the window that asked for it, then go full screen there.
         _screen = ScreenOf(near);
@@ -44,8 +46,10 @@ public partial class VisualizerWindow : Window
         _player.PropertyChanged += OnChanged;
         _art.PropertyChanged += OnChanged;
         _vis.PropertyChanged += OnChanged;
+        _lyrics.PropertyChanged += OnLyricsChanged;
         UpdateInfo();
         UpdatePreset();
+        UpdateLyrics();
 
         Loaded += (_, _) =>
         {
@@ -61,6 +65,7 @@ public partial class VisualizerWindow : Window
         _player.PropertyChanged -= OnChanged;
         _art.PropertyChanged -= OnChanged;
         _vis.PropertyChanged -= OnChanged;
+        _lyrics.PropertyChanged -= OnLyricsChanged;
         base.OnClosed(e);
     }
 
@@ -88,6 +93,35 @@ public partial class VisualizerWindow : Window
     {
         if (sender is VisualizerService) UpdatePreset();
         else UpdateInfo();
+        if (sender is PlayerService || e.PropertyName == nameof(AlbumArtService.Accent)) UpdateLyrics();
+    }
+
+    private void OnLyricsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LyricsService.OnVisualizer)) UpdateLyrics();
+    }
+
+    /// <summary>
+    /// The lyrics show while those over the visualizer are on and something plays; their key is in the cover's color
+    /// while they're on.
+    /// </summary>
+    private void UpdateLyrics()
+    {
+        bool on = _lyrics.OnVisualizer;
+        Lyrics.Visibility = on && _player.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        LyricsButton.ToolTip = on ? "Hide the lyrics (Y)" : "Show the song's lyrics (Y)";
+        if (on) LyricsButton.Foreground = _art.AccentBrush;
+        else LyricsButton.ClearValue(ForegroundProperty);
+    }
+
+    private void Lyrics_Click(object sender, RoutedEventArgs e) => _lyrics.OnVisualizer = !_lyrics.OnVisualizer;
+
+    /// <summary>The wheel scrolls the lyrics anywhere over the screen, while they show.</summary>
+    private void Root_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!Lyrics.IsVisible) return;
+        Lyrics.Wheel(e.Delta);
+        e.Handled = true;
     }
 
     private void UpdateInfo()
@@ -188,6 +222,7 @@ public partial class VisualizerWindow : Window
             case Key.Right: _vis.NextPreset(); break;
             case Key.Left: _vis.PreviousPreset(); break;
             case Key.L: _vis.IsLocked = !_vis.IsLocked; break;
+            case Key.Y: _lyrics.OnVisualizer = !_lyrics.OnVisualizer; break;
             case Key.Space: _player.TogglePlayStop(); break;
             case Key.Up: _player.Volume += 5; break;
             case Key.Down: _player.Volume -= 5; break;

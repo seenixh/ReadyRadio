@@ -713,7 +713,8 @@ public sealed class AlbumArtService : ObservableObject
         return null;
     }
 
-    private static string Normalize(string s)
+    /// <summary>A name as songs are compared by: no brackets, no "feat.", no accents or punctuation, lower case, no leading "the".</summary>
+    internal static string Normalize(string s)
     {
         s = Bracketed.Replace(s, "");
         s = Featuring.Replace(s, "");
@@ -730,7 +731,8 @@ public sealed class AlbumArtService : ObservableObject
         return result.StartsWith("the ") ? result[4..] : result;
     }
 
-    private static string SearchText(string s) => Featuring.Replace(Bracketed.Replace(s, ""), "").Trim();
+    /// <summary>A name as it's searched for: without brackets ("(Remastered)") or "feat." and who.</summary>
+    internal static string SearchText(string s) => Featuring.Replace(Bracketed.Replace(s, ""), "").Trim();
 
     /// <summary>
     /// The same name, or one that starts with the other ("Prince" and "Prince and the Revolution", "Song" and
