@@ -125,6 +125,7 @@ public partial class ModernRadio : Window, IRadioWidget
         Spectrum.BackgroundChosen += (_, spec) => WidgetMenu.SetSpectrumBackground(Spectrum.LookKey, spec);
         Spectrum.CustomBackgroundRequested += (_, _) => ColorWheelWindow.OpenBackground(this, Spectrum.LookKey);
         Spectrum.IsActive = vm.Player.IsActive;
+        WorldMapDeck.IsActive = vm.Player.IsActive;
         Spectrum.AlbumColor = _art.Accent;
         Equalizer.State = vm.Player.Equalizer;
         Equalizer.GainSource = () => _vm.Player.OutputGain;
@@ -466,8 +467,8 @@ public partial class ModernRadio : Window, IRadioWidget
     /// The song's lyrics show over the visualizer while those are on: on the picture (beside the controls or on the
     /// whole radio), or on the visualizer beside the album art. Those over the album art show on the picture while it
     /// shows the art and the radio plays; beside the visualizer, only when the visualizer has none. The lyrics keys are
-    /// lit while theirs are on. The picture's key shows over the album art and on the whole radio, where there's room
-    /// for it: over the visualizer beside the controls its row of keys is full (Y and the right-click menu work there).
+    /// lit while theirs are on. The picture's key shows over the album art, and over the visualizer on the picture and
+    /// on the whole radio.
     /// </summary>
     private void UpdateLyrics()
     {
@@ -502,7 +503,8 @@ public partial class ModernRadio : Window, IRadioWidget
         ShowLyricsRight(right);
 
         bool art = ArtLyricsKey && _face == Face.Controls, on = ScreenLyricsOn;
-        LyricsButton.Visibility = art || vis && _face == Face.WholeRadio ? Visibility.Visible : Visibility.Collapsed;
+        LyricsButton.Visibility = art || vis ? Visibility.Visible : Visibility.Collapsed;
+        ArrangeScreenKeys();
         LyricsButton.Tag = on ? "On" : null;
         LyricsButton.ToolTip = on ? "Hide the lyrics (Y)" : art ? "Show the song's lyrics over the album art (Y)" : "Show the song's lyrics over the visualizer (Y)";
         PanelLyricsButton.Tag = on ? "On" : null;
@@ -514,6 +516,23 @@ public partial class ModernRadio : Window, IRadioWidget
 
     // Whether a side of the screen had lyrics to show, while the next song's are looked for
     private bool _sideFound;
+
+    /// <summary>
+    /// Over the visualizer on the picture beside the controls, its keys are more than the picture's width holds in one
+    /// row: the preset keys (back, on, keep) take a row of their own above the others. Across the whole radio they
+    /// share one row.
+    /// </summary>
+    private void ArrangeScreenKeys()
+    {
+        bool apart = _face != Face.WholeRadio && PresetKeys.Visibility == Visibility.Visible;
+        // In a row of their own they line up with the keys under them; beside the others, a little gap sets them apart
+        PresetKeys.Margin = apart ? new Thickness(0) : new Thickness(0, 0, 4, 0);
+        var want = apart ? PresetRow : KeyRow;
+        if (PresetKeys.Parent == want || PresetKeys.Parent is not Panel from) return;
+        from.Children.Remove(PresetKeys);
+        if (apart) PresetRow.Children.Add(PresetKeys);
+        else KeyRow.Children.Insert(KeyRow.Children.IndexOf(CoverButton) + 1, PresetKeys);
+    }
 
     /// <summary>
     /// The lyrics in the album art's place cover it, on the picture's own dark: they fade in as they're found. While
@@ -1035,6 +1054,7 @@ public partial class ModernRadio : Window, IRadioWidget
             UpdateScreenMode();
             Meters.IsActive = _vm.Player.IsActive;
             Spectrum.IsActive = _vm.Player.IsActive;
+            WorldMapDeck.IsActive = _vm.Player.IsActive;
             Equalizer.IsActive = _vm.Player.IsActive;
         }
     }

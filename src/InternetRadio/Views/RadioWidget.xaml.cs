@@ -98,6 +98,7 @@ public partial class RadioWidget : Window, IRadioWidget
         Spectrum.BackgroundChosen += (_, spec) => WidgetMenu.SetSpectrumBackground(Spectrum.LookKey, spec);
         Spectrum.CustomBackgroundRequested += (_, _) => ColorWheelWindow.OpenBackground(this, Spectrum.LookKey);
         Spectrum.IsActive = vm.Player.IsActive;
+        WorldMapDeck.IsActive = vm.Player.IsActive;
         Spectrum.AlbumColor = vm.Art.Accent;
         Equalizer.State = vm.Player.Equalizer;
         Equalizer.GainSource = () => _vm.Player.OutputGain;
@@ -408,6 +409,7 @@ public partial class RadioWidget : Window, IRadioWidget
                 UpdateOnState(animate: true);
                 Meters.IsActive = _vm.Player.IsActive;
                 Spectrum.IsActive = _vm.Player.IsActive;
+                WorldMapDeck.IsActive = _vm.Player.IsActive;
                 Equalizer.IsActive = _vm.Player.IsActive;
                 break;
             case nameof(WidgetViewModel.DisplayLine):

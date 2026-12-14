@@ -2,11 +2,15 @@ using System.Windows.Media;
 
 namespace InternetRadio.Controls;
 
-/// <summary>What a finish is: brushed metal, polished (shiny) metal, wood or carbon fiber.</summary>
-public enum FinishKind { Metal, Wood, Carbon, Polished }
+/// <summary>
+/// What a finish is: brushed metal, polished (shiny) metal, wood, carbon fiber, or the visualizer playing on black
+/// metal.
+/// </summary>
+public enum FinishKind { Metal, Wood, Carbon, Polished, Visualizer }
 
 /// <summary>
-/// What the panel the radio's units sit in is made of: a brushed or shiny metal, a wood or carbon fiber. With no finish chosen ("Match", the
+/// What the panel the radio's units sit in is made of: a brushed or shiny metal, a wood, carbon fiber, or the visualizer
+/// (see <see cref="PanelLayer"/>), playing across the panel while the radio plays. With no finish chosen ("Match", the
 /// default) the panel takes the metal of the VU meters' look. A finish applies to the whole panel and to the labels
 /// printed on it, so they stay readable on light and dark finishes alike. The keys stay dark on every finish.
 /// </summary>
@@ -23,6 +27,9 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
 
     /// <summary>The vintage radio cabinet's own wood.</summary>
     public const string CabinetKey = "Cabinet";
+
+    /// <summary>The visualizer, playing on the panel while the radio plays, over black metal (all there is while it's stopped).</summary>
+    public const string VisualizerKey = "Visualizer";
 
     public static IReadOnlyList<PanelFinish> All { get; } = new PanelFinish[]
     {
@@ -53,6 +60,8 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
         Wood("Mahogany", "Mahogany", 0x924A33, 0x6E3021, 0x4A1F12, 0xF2D6C8, false),
         Wood("Rosewood", "Rosewood", 0x6E3626, 0x4A2016, 0x30150E, 0xEED2C4, false),
         Wood("Ebony", "Ebony", 0x403833, 0x28221F, 0x1A1614, 0xD8D0C8, false),
+        // Moving: the visualizer on the black metal
+        new(VisualizerKey, "Visualizer", FinishKind.Visualizer, Hex(0x2E2E31), Hex(0x1D1D20), Hex(0x131315), Hex(0x8E8E95), false),
     };
 
     /// <summary>The finish with this key, or null for "match the VU meters" (and for anything unknown).</summary>

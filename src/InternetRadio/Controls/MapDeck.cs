@@ -14,7 +14,9 @@ namespace InternetRadio.Controls;
 /// + and − zoom in and out, the globe shows the whole world, the person and the dots show your stations or every
 /// station with a location (the one showing in the accent color), and the key opens the key beside the radio (in the
 /// accent color while it's open). On the map itself, scroll to zoom, drag to move, hover over a dot to see what's on
-/// and click it to play.
+/// and click it to play. The visualizer can play over the map while the radio plays (the wave symbol turns it on and
+/// off), with the song's lyrics over it (the lines-and-note symbol, shown while it's on); both step aside while the
+/// pointer is over the map, and come back when it leaves.
 /// </summary>
 public sealed class MapDeck : FrameworkElement
 {
@@ -27,21 +29,25 @@ public sealed class MapDeck : FrameworkElement
     private const double Inset = 5;
     private const double KeyColumn = DeckWidth - Inset - 21; // the symbols' center line, inside the map's right edge
     private static Rect KeyRect(double centerY) => new(KeyColumn - 18, centerY - 14, 36, 28);
-    private static readonly Rect ZoomInKey = KeyRect(52);
-    private static readonly Rect ZoomOutKey = KeyRect(82);
-    private static readonly Rect WorldKey = KeyRect(122);
-    private static readonly Rect MineKey = KeyRect(164);
-    private static readonly Rect AllKey = KeyRect(194);
-    private static readonly Rect LegendKey = KeyRect(236);
+    private static readonly Rect ZoomInKey = KeyRect(30);
+    private static readonly Rect ZoomOutKey = KeyRect(58);
+    private static readonly Rect WorldKey = KeyRect(92);
+    private static readonly Rect MineKey = KeyRect(126);
+    private static readonly Rect AllKey = KeyRect(154);
+    private static readonly Rect LegendKey = KeyRect(188);
+    private static readonly Rect VisualizerKey = KeyRect(226);
+    private static readonly Rect LyricsKey = KeyRect(254);
     /// <summary>How far the shade behind the symbols reaches in from the map's right edge.</summary>
     private const double ShadeWidth = 70;
 
-    private enum Key { None, ZoomIn, ZoomOut, World, Mine, All, Legend }
+    private enum Key { None, ZoomIn, ZoomOut, World, Mine, All, Legend, Visualizer, Lyrics }
 
     private static readonly (Key Key, Rect Rect, string Name)[] Keys =
     {
         (Key.ZoomIn, ZoomInKey, "Zoom in"), (Key.ZoomOut, ZoomOutKey, "Zoom out"), (Key.World, WorldKey, "Show the whole world"),
         (Key.Mine, MineKey, "Show your stations"), (Key.All, AllKey, "Show every station"), (Key.Legend, LegendKey, "Key"),
+        (Key.Visualizer, VisualizerKey, "Visualizer over the map, while the radio plays"),
+        (Key.Lyrics, LyricsKey, "The song's lyrics over the visualizer"),
     };
 
     // ------------------------------------------------------------------ state
@@ -64,11 +70,18 @@ public sealed class MapDeck : FrameworkElement
     /// <summary>How far the symbols have faded in (0 hidden, 1 shown), and where they're heading.</summary>
     private double _shown, _target;
 
+    // The visualizer over the map while the radio plays, and the lyrics over it: they fade out as the symbols fade in
+    private readonly VisualizerView _visualizer = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+    private readonly LyricsPanel _lyrics = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false, TopRoom = 14 };
+    private bool _isActive, _showVisualizer, _lyricsOn;
+    private double _visualizerOpacity = 1;
+
     public MapDeck()
     {
         Map = new WorldMap { Ink = Brushes.White, Compact = true };
         Map.SetResourceReference(WorldMap.AccentProperty, "AccentFillColorDefaultBrush");
-        _children = new VisualCollection(this) { _background, Map, _glass, _shade, _keys };
+        _children = new VisualCollection(this) { _background, Map, _visualizer, _lyrics, _glass, _shade, _keys };
+        System.Windows.Automation.AutomationProperties.SetName(_visualizer, "Visualizer over the map");
         foreach (var (key, _, name) in Keys)
         {
             var hit = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = name, IsHitTestVisible = false };
@@ -77,6 +90,7 @@ public sealed class MapDeck : FrameworkElement
             _children.Add(hit);
         }
         Map.Clip = Frozen(new RectangleGeometry(new Rect(0, 0, MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset), 4, 4));
+        _visualizer.Clip = _lyrics.Clip = Map.Clip;
         _keys.Opacity = _shade.Opacity = 0;
         _fade.Tick += (_, _) => FadeStep();
         // The accent the lit symbols take comes from the map
@@ -126,6 +140,79 @@ public sealed class MapDeck : FrameworkElement
     /// <summary><see cref="KeyOpen"/> changed.</summary>
     public event EventHandler? KeyOpenChanged;
 
+    /// <summary>The visualizer key was pressed.</summary>
+    public event EventHandler? VisualizerClicked;
+
+    /// <summary>The lyrics key was pressed.</summary>
+    public event EventHandler? LyricsClicked;
+
+    /// <summary>The radio is playing: the visualizer plays over the map, while it's on.</summary>
+    public bool IsActive
+    {
+        get => _isActive;
+        set
+        {
+            if (_isActive == value) return;
+            _isActive = value;
+            UpdateVisualizer();
+        }
+    }
+
+    /// <summary>The visualizer plays over the map while the radio plays (its key is lit, and the lyrics key shows).</summary>
+    public bool ShowVisualizer
+    {
+        get => _showVisualizer;
+        set
+        {
+            if (_showVisualizer == value) return;
+            _showVisualizer = value;
+            UpdateVisualizer();
+            FadeTo(_target);
+            if (IsLoaded) DrawKeys();
+        }
+    }
+
+    /// <summary>How strongly the visualizer shows over the map, from 0.1 (faint) to 1 (in place of the map).</summary>
+    public double VisualizerOpacity
+    {
+        get => _visualizerOpacity;
+        set
+        {
+            _visualizerOpacity = Math.Clamp(double.IsFinite(value) ? value : 1, 0.1, 1);
+            UpdateVisualizer();
+        }
+    }
+
+    /// <summary>The song's lyrics show over the visualizer on the map (its key is lit).</summary>
+    public bool LyricsOn
+    {
+        get => _lyricsOn;
+        set
+        {
+            if (_lyricsOn == value) return;
+            _lyricsOn = value;
+            UpdateVisualizer();
+            if (IsLoaded) DrawKeys();
+        }
+    }
+
+    /// <summary>
+    /// The visualizer (and the lyrics over it) play over the map while it's on and the radio plays, fading out as the
+    /// symbols fade in, so the map is there to use while the pointer is over it. Hidden, the visualizer rests.
+    /// </summary>
+    private void UpdateVisualizer()
+    {
+        bool on = _showVisualizer && _isActive;
+        double away = 1 - _shown;
+        _visualizer.Visibility = on && away > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _visualizer.Opacity = _visualizerOpacity * away;
+        _lyrics.Visibility = on && _lyricsOn && away > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _lyrics.Opacity = away;
+    }
+
+    /// <summary>The lyrics key shows only while the visualizer is on.</summary>
+    private bool KeyShown(Key key) => key != Key.Lyrics || _showVisualizer;
+
     /// <summary>The metal (one of <see cref="VuTheme.All"/>), so the keys and labels match the radio.</summary>
     public string PlateKey
     {
@@ -155,6 +242,8 @@ public sealed class MapDeck : FrameworkElement
     protected override Size MeasureOverride(Size availableSize)
     {
         Map.Measure(new Size(MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
+        _visualizer.Measure(new Size(MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
+        _lyrics.Measure(new Size(MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
         foreach (var (hit, key) in _hits) hit.Measure(RectOf(key).Size);
         return new Size(DeckWidth, DeckHeight);
     }
@@ -163,7 +252,10 @@ public sealed class MapDeck : FrameworkElement
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        Map.Arrange(new Rect(MapWindow.X + Inset, MapWindow.Y + Inset, MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
+        var inside = new Rect(MapWindow.X + Inset, MapWindow.Y + Inset, MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset);
+        Map.Arrange(inside);
+        _visualizer.Arrange(inside);
+        _lyrics.Arrange(inside);
         foreach (var (hit, key) in _hits) hit.Arrange(RectOf(key));
         return new Size(DeckWidth, DeckHeight);
     }
@@ -194,7 +286,7 @@ public sealed class MapDeck : FrameworkElement
     {
         _target = target;
         // Shown, they take the mouse at once; hidden, they let it through to the map again
-        foreach (var hit in _hits.Keys) hit.IsHitTestVisible = target > 0;
+        foreach (var (hit, key) in _hits) hit.IsHitTestVisible = target > 0 && KeyShown(key);
         if (target > 0) DrawKeys();
         if (_shown != target) _fade.Start();
     }
@@ -205,6 +297,7 @@ public sealed class MapDeck : FrameworkElement
         double step = _target > _shown ? 0.16 : 0.08;
         _shown = _target > _shown ? Math.Min(_target, _shown + step) : Math.Max(_target, _shown - step);
         _keys.Opacity = _shade.Opacity = _shown;
+        UpdateVisualizer();
         if (_shown != _target) return;
         _fade.Stop();
         if (_shown == 0) DrawKeys();
@@ -249,6 +342,8 @@ public sealed class MapDeck : FrameworkElement
             case Key.Mine: SourceClicked?.Invoke(this, false); break;
             case Key.All: SourceClicked?.Invoke(this, true); break;
             case Key.Legend: KeyClicked?.Invoke(this, EventArgs.Empty); break;
+            case Key.Visualizer: VisualizerClicked?.Invoke(this, EventArgs.Empty); break;
+            case Key.Lyrics: LyricsClicked?.Invoke(this, EventArgs.Empty); break;
         }
     }
 
@@ -268,10 +363,10 @@ public sealed class MapDeck : FrameworkElement
         SetHot(e.OriginalSource is FrameworkElement fe && _hits.TryGetValue(fe, out var key) ? key : Key.None);
     }
 
-    private static Key KeyAt(Point p)
+    private Key KeyAt(Point p)
     {
         foreach (var (key, rect, _) in Keys)
-            if (rect.Contains(p)) return key;
+            if (rect.Contains(p) && KeyShown(key)) return key;
         return Key.None;
     }
 
@@ -318,6 +413,7 @@ public sealed class MapDeck : FrameworkElement
         var accent = Map.Accent ?? Brush(Hex(0x4FC3F7));
         foreach (var (key, rect, _) in Keys)
         {
+            if (!KeyShown(key)) continue;
             bool down = _pressed == key;
             var c = new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2 + (down ? 1 : 0));
             bool lit = key switch
@@ -325,6 +421,8 @@ public sealed class MapDeck : FrameworkElement
                 Key.Mine => !_showsAll,
                 Key.All => _showsAll,
                 Key.Legend => _keyOpen,
+                Key.Visualizer => _showVisualizer,
+                Key.Lyrics => _lyricsOn,
                 _ => false,
             };
             bool dim = key is Key.Mine or Key.All && !lit;
@@ -372,6 +470,26 @@ public sealed class MapDeck : FrameworkElement
                 // A scatter of dots, like the map's: every station
                 foreach (var (dx, dy) in new[] { (-5.6, -4.6), (1.4, -6.4), (6.2, -1.6), (-1.6, 0.4), (-6.4, 4.6), (3.4, 5.4) })
                     fills.Children.Add(new EllipseGeometry(new Point(c.X + dx, c.Y + dy), 2, 2));
+                break;
+            case Key.Visualizer:
+                // A wave, as the visualizer swirls to the music
+                var wave = new StreamGeometry();
+                using (var g = wave.Open())
+                {
+                    g.BeginFigure(new Point(c.X - 8.5, c.Y), false, false);
+                    g.BezierTo(new Point(c.X - 6.5, c.Y - 8), new Point(c.X - 2.5, c.Y - 8), new Point(c.X, c.Y), true, true);
+                    g.BezierTo(new Point(c.X + 2.5, c.Y + 8), new Point(c.X + 6.5, c.Y + 8), new Point(c.X + 8.5, c.Y), true, true);
+                }
+                strokes.Children.Add(wave);
+                break;
+            case Key.Lyrics:
+                // Lines of words, and a music note
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 8, c.Y - 5.5), new Point(c.X + 1, c.Y - 5.5)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 8, c.Y), new Point(c.X + 1, c.Y)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 8, c.Y + 5.5), new Point(c.X - 3, c.Y + 5.5)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X + 7.2, c.Y + 5), new Point(c.X + 7.2, c.Y - 6.5)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X + 7.2, c.Y - 6.5), new Point(c.X + 9.5, c.Y - 4.5)));
+                fills.Children.Add(new EllipseGeometry(new Point(c.X + 5, c.Y + 5.5), 2.6, 2.1));
                 break;
             case Key.Legend:
                 // A little key: three dots, each with its line

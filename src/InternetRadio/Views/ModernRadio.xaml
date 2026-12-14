@@ -815,10 +815,13 @@
                                     </LinearGradientBrush>
                                 </Border.Background>
                             </Border>
-                            <!-- The top: the preset's name (or a note about the cover) on a line of its own, the keys under it -->
+                            <!-- The top: the preset's name (or a note about the cover) on a line of its own, the keys under it.
+                                 On the picture beside the controls the visualizer's keys are more than one row holds: the
+                                 preset keys move up into a row of their own (see ArrangeScreenKeys) -->
                             <StackPanel x:Name="ScreenTop" Margin="8,6,6,0">
                                 <TextBlock x:Name="PresetText" Style="{StaticResource HoverInfo}" />
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <StackPanel x:Name="PresetRow" Orientation="Horizontal" HorizontalAlignment="Right" />
+                                <StackPanel x:Name="KeyRow" Orientation="Horizontal" HorizontalAlignment="Right">
                                     <!-- Don't like the cover? The next one found for the song -->
                                     <Button x:Name="CoverButton" Style="{StaticResource GlassSmall}" Content="&#xE72C;"
                                             Click="Cover_Click" ToolTip="Find a different cover (C)"
@@ -843,7 +846,7 @@
                                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                                     </Button>
-                                    <!-- The song's lyrics over the album art, or over the visualizer on the whole radio -->
+                                    <!-- The song's lyrics over the album art, or over the visualizer (on the picture or the whole radio) -->
                                     <Button x:Name="LyricsButton" Style="{StaticResource GlassToggle}" Content="&#xE90B;"
                                             Click="Lyrics_Click" AutomationProperties.Name="Lyrics" />
                                     <Button Style="{StaticResource GlassSmall}" Content="&#xE740;"

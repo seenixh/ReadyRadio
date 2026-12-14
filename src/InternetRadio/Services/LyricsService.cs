@@ -146,7 +146,7 @@ public sealed class LyricsService : ObservableObject
             return;
         }
         var s = _settings.Current;
-        bool anywhere = s.LyricsOnArt || s.LyricsOnVisualizer || s.LyricsUnit || s.LyricsSide is Left or Right;
+        bool anywhere = s.LyricsOnArt || s.LyricsOnVisualizer || s.LyricsOnMap || s.LyricsUnit || s.LyricsSide is Left or Right;
         Shown = true;
         if (anywhere) return;
         if (s.WidgetStyle != "Modern") InPanel = true;
@@ -161,6 +161,7 @@ public sealed class LyricsService : ObservableObject
         OnPropertyChanged(nameof(OnArt));
         OnPropertyChanged(nameof(Side));
         OnPropertyChanged(nameof(OnVisualizer));
+        OnPropertyChanged(nameof(OnMap));
         OnPropertyChanged(nameof(InPanel));
         OnPropertyChanged(nameof(IsOn));
         if (_settings.Current.LyricsUnit) App.Instance.RefreshWidgetLayout();
@@ -214,6 +215,13 @@ public sealed class LyricsService : ObservableObject
         set => SetPlace(value, s => s.LyricsOnVisualizer, (s, v) => s.LyricsOnVisualizer = v);
     }
 
+    /// <summary>The lyrics show over the visualizer on the radio's world map, while it plays there (a setting, kept).</summary>
+    public bool OnMap
+    {
+        get => Shown && _settings.Current.LyricsOnMap;
+        set => SetPlace(value, s => s.LyricsOnMap, (s, v) => s.LyricsOnMap = v);
+    }
+
     /// <summary>The lyrics panel is on the radio (a setting, kept): a piece of the stack, so the radio lays itself out again.</summary>
     public bool InPanel
     {
@@ -225,7 +233,7 @@ public sealed class LyricsService : ObservableObject
     }
 
     /// <summary>The lyrics show somewhere, so they're looked up.</summary>
-    public bool IsOn => OnArt || OnVisualizer || InPanel || Side != null;
+    public bool IsOn => OnArt || OnVisualizer || OnMap || InPanel || Side != null;
 
     private bool SetPlace(bool value, Func<Models.AppSettings, bool> get, Action<Models.AppSettings, bool> set, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {

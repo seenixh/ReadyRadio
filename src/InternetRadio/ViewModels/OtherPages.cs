@@ -926,8 +926,8 @@ public sealed class SettingsPageViewModel : ObservableObject
         // The radio's Lyrics menu and keys change the same settings
         app.Lyrics.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(LyricsService.OnArt) or nameof(LyricsService.OnVisualizer) or nameof(LyricsService.InPanel)
-                or nameof(LyricsService.Side) or nameof(LyricsService.Shown)) SyncLyrics();
+            if (e.PropertyName is nameof(LyricsService.OnArt) or nameof(LyricsService.OnVisualizer) or nameof(LyricsService.OnMap)
+                or nameof(LyricsService.InPanel) or nameof(LyricsService.Side) or nameof(LyricsService.Shown)) SyncLyrics();
         };
         app.Lyrics.StyleChanged += (_, _) => SyncLyrics();
         SyncLyrics();
@@ -1319,6 +1319,37 @@ public sealed class SettingsPageViewModel : ObservableObject
         }
     }
 
+    /// <summary>Whether the visualizer plays over the radio's map, while the radio plays.</summary>
+    public bool WidgetMapVisualizer
+    {
+        get => S.WidgetMapVisualizer;
+        set
+        {
+            S.WidgetMapVisualizer = value;
+            Save();
+            _app.RefreshWidgetLayout();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>How strongly the visualizer shows over the map, in percent (10 to 100).</summary>
+    public double WidgetMapVisualizerOpacity
+    {
+        get => Math.Round(S.WidgetMapVisualizerOpacity * 100);
+        set
+        {
+            double v = Math.Clamp(Math.Round(value) / 100, 0.1, 1);
+            if (Math.Abs(v - S.WidgetMapVisualizerOpacity) < 0.001) return;
+            S.WidgetMapVisualizerOpacity = v;
+            Save();
+            _app.RefreshWidgetLayout();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(WidgetMapVisualizerOpacityText));
+        }
+    }
+
+    public string WidgetMapVisualizerOpacityText => $"{Math.Round(S.WidgetMapVisualizerOpacity * 100)}%";
+
     private void SetMeterOption(FilterOption? option, Action<string> apply)
     {
         if (option?.Value == null) return;
@@ -1389,6 +1420,13 @@ public sealed class SettingsPageViewModel : ObservableObject
     {
         get => S.LyricsUnit;
         set => _app.Lyrics.InPanel = value;
+    }
+
+    /// <summary>The lyrics show over the visualizer on the radio's world map.</summary>
+    public bool LyricsOnMap
+    {
+        get => S.LyricsOnMap;
+        set => _app.Lyrics.OnMap = value;
     }
 
     public bool LyricsAutoScroll
@@ -1516,7 +1554,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         Keep(_lyricsBackgrounds, LyricsBackgroundChoices.Length, S.LyricsBackground);
         foreach (var name in new[]
                  {
-                     nameof(LyricsShown), nameof(SelectedLyricsScreenPlace), nameof(LyricsOnVisualizer), nameof(LyricsUnit), nameof(LyricsAutoScroll), nameof(SelectedLyricsSpeed),
+                     nameof(LyricsShown), nameof(SelectedLyricsScreenPlace), nameof(LyricsOnVisualizer), nameof(LyricsOnMap), nameof(LyricsUnit), nameof(LyricsAutoScroll), nameof(SelectedLyricsSpeed),
                      nameof(SelectedLyricsSize), nameof(SelectedLyricsFont), nameof(SelectedLyricsColor), nameof(SelectedLyricsBackground),
                      nameof(LyricsBackgroundOpacity), nameof(LyricsBackgroundOpacityText),
                  })
@@ -1814,8 +1852,34 @@ public sealed class SettingsPageViewModel : ObservableObject
     public IReadOnlyList<FilterOption> PanelFinishes { get; } =
         new[] { new FilterOption("Match the VU meters", Controls.PanelFinish.MatchKey) }
             .Concat(Controls.PanelFinish.All.Select(f => new FilterOption(
-                f.Kind == Controls.FinishKind.Wood ? $"{f.Name} ({(f.Light ? "light" : "dark")} wood)" : f.Name, f.Key)))
+                f.Kind switch
+                {
+                    Controls.FinishKind.Wood => $"{f.Name} ({(f.Light ? "light" : "dark")} wood)",
+                    Controls.FinishKind.Visualizer => $"{f.Name} (on black metal)",
+                    _ => f.Name,
+                }, f.Key)))
             .ToList();
+
+    /// <summary>The panel has the Visualizer finish, so how strongly it shows applies.</summary>
+    public bool IsVisualizerFinish => Controls.PanelFinish.Find(S.PanelFinish)?.Kind == Controls.FinishKind.Visualizer;
+
+    /// <summary>How strongly the visualizer shows on the panel with the Visualizer finish, in percent (10 to 100).</summary>
+    public double PanelVisualizerOpacity
+    {
+        get => Math.Round(S.PanelVisualizerOpacity * 100);
+        set
+        {
+            double v = Math.Clamp(Math.Round(value) / 100, 0.1, 1);
+            if (Math.Abs(v - S.PanelVisualizerOpacity) < 0.001) return;
+            S.PanelVisualizerOpacity = v;
+            Save();
+            Controls.PanelLayer.NotifyOpacityChanged();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(PanelVisualizerOpacityText));
+        }
+    }
+
+    public string PanelVisualizerOpacityText => $"{Math.Round(S.PanelVisualizerOpacity * 100)}%";
 
     /// <summary>The radio's text color: its own, the album art's, a ready-made color, or the one picked on the wheel.</summary>
     private static readonly FilterOption[] TextColorChoices =
@@ -1869,6 +1933,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         {
             if (value?.Value == null) return;
             Views.WidgetMenu.SetFinish(value.Value);
+            OnPropertyChanged(nameof(IsVisualizerFinish));
         }
     }
 
@@ -2082,6 +2147,41 @@ public sealed class SettingsPageViewModel : ObservableObject
     }
 
     public string BacklightSpeedText => $"{S.BacklightSpeed:0.##}×";
+
+    /// <summary>Where the light shines: on the wall behind the radio, on its panel, or both.</summary>
+    public IReadOnlyList<FilterOption> BacklightPlaces { get; } = Controls.Backlight.Places.Select(p => new FilterOption(p.Name, p.Key)).ToList();
+
+    public FilterOption? SelectedBacklightPlace
+    {
+        get => BacklightPlaces.FirstOrDefault(o => o.Value == Controls.Backlight.FindPlace(S.BacklightPlace));
+        set
+        {
+            if (value?.Value == null || value.Value == Controls.Backlight.FindPlace(S.BacklightPlace)) return;
+            S.BacklightPlace = value.Value;
+            SaveBacklight();
+            OnPropertyChanged(nameof(BacklightLightsWall));
+        }
+    }
+
+    /// <summary>The light shines on the wall behind the radio, so how far its glow spreads applies.</summary>
+    public bool BacklightLightsWall => Controls.Backlight.LightsWall(S);
+
+    /// <summary>How strongly the light shows, in percent (10 to 100), behind the radio and over the panel's finish.</summary>
+    public double BacklightOpacity
+    {
+        get => Math.Round(Controls.Backlight.OpacityOf(S) * 100);
+        set
+        {
+            double v = Math.Clamp(Math.Round(value) / 100, 0.1, 1);
+            if (Math.Abs(v - S.BacklightOpacity) < 0.001) return;
+            S.BacklightOpacity = v;
+            SaveBacklight();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(BacklightOpacityText));
+        }
+    }
+
+    public string BacklightOpacityText => $"{Math.Round(Controls.Backlight.OpacityOf(S) * 100)}%";
 
     public IReadOnlyList<FilterOption> BacklightSizes { get; } = Controls.Backlight.Sizes.Select(x => new FilterOption(x.Name, x.Key)).ToList();
 

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -777,6 +778,23 @@ internal static class WidgetMenu
         AddGroup("Composite", f => f.Kind == FinishKind.Carbon);
         AddGroup("Light wood", f => f.Kind == FinishKind.Wood && f.Light);
         AddGroup("Dark wood", f => f.Kind == FinishKind.Wood && !f.Light);
+        AddGroup("Moving", f => f.Kind == FinishKind.Visualizer);
+        // How strongly the visualizer shows on the panel; choosing it gives the panel the Visualizer finish
+        var s = App.Instance.Settings.Current;
+        bool visualizer = finish?.Kind == FinishKind.Visualizer;
+        var opacity = Submenu("Visualizer opacity", null, $"{Math.Round(s.PanelVisualizerOpacity * 100)}%");
+        foreach (double value in BackdropOpacities)
+        {
+            double v = value;
+            opacity.Items.Add(Choice($"{Math.Round(v * 100)}%", visualizer && Math.Abs(s.PanelVisualizerOpacity - v) < 0.01, () =>
+            {
+                s.PanelVisualizerOpacity = v;
+                SetFinish(PanelFinish.VisualizerKey);
+                PanelLayer.NotifyOpacityChanged();
+            }));
+        }
+        root.Items.Add(opacity);
+        root.Items.Add(Command("Backlight on the panel…", null, () => App.Instance.ShowSettingsPage("BacklightCard")));
         return root;
 
         void AddGroup(string title, Func<PanelFinish, bool> include)
@@ -846,8 +864,17 @@ internal static class WidgetMenu
         var s = App.Instance.Settings.Current;
         var effect = Backlight.FindEffect(s.BacklightEffect);
         var root = Submenu("Backlight", LightIcon, s.Backlight ? effect.Name : "Off");
-        root.Items.Add(Toggle("Light up the wall behind the radio", s.Backlight, Backlight.Toggle, "L"));
+        root.Items.Add(Toggle("Backlight", s.Backlight, Backlight.Toggle, "L"));
         Section(root);
+
+        string place = Backlight.FindPlace(s.BacklightPlace);
+        var places = Submenu("Where it shines", null, Backlight.Places.First(p => p.Key == place).Name);
+        foreach (var (key, name) in Backlight.Places)
+        {
+            var k = key;
+            places.Items.Add(Choice(name, place == k, () => Backlight.Change(x => { x.BacklightPlace = k; x.Backlight = true; })));
+        }
+        root.Items.Add(places);
 
         var effects = Submenu("Effect", null, effect.Name);
         foreach (var e in Backlight.Effects.Where(e => !e.Music)) effects.Items.Add(EffectChoice(e));
@@ -868,7 +895,7 @@ internal static class WidgetMenu
         Section(colors, "Several colors");
         foreach (var set in Backlight.ColorSets.Where(c => c.Colors.Length > 1)) colors.Items.Add(SetChoice(set));
         Section(colors);
-        colors.Items.Add(Command("Pick your own colors…", PaletteIcon, App.Instance.ShowSettingsPage));
+        colors.Items.Add(Command("Pick your own colors…", PaletteIcon, () => App.Instance.ShowSettingsPage("BacklightCard")));
         root.Items.Add(colors);
 
         var levels = new[] { ("Dim", 0.15), ("Low", 0.35), ("Medium", 0.6), ("High", 0.8), ("Bright", 1.0) };
@@ -880,6 +907,16 @@ internal static class WidgetMenu
                 () => Backlight.Change(x => { x.BacklightBrightness = v; x.Backlight = true; })));
         }
         root.Items.Add(brightness);
+
+        double shown = Backlight.OpacityOf(s);
+        var opacity = Submenu("Opacity", null, $"{Math.Round(shown * 100)}%");
+        foreach (double value in new[] { 0.25, 0.5, 0.75, 1.0 })
+        {
+            double v = value;
+            opacity.Items.Add(Choice($"{Math.Round(v * 100)}%", Math.Abs(shown - v) < 0.01,
+                () => Backlight.Change(x => { x.BacklightOpacity = v; x.Backlight = true; })));
+        }
+        root.Items.Add(opacity);
 
         var speeds = new[] { ("Slow", 0.5), ("Normal", 1.0), ("Fast", 1.8), ("Very fast", 2.8) };
         var speed = Submenu("Speed", null, speeds.FirstOrDefault(x => Math.Abs(s.BacklightSpeed - x.Item2) < 0.01).Item1 ?? $"{s.BacklightSpeed:0.#}×");
@@ -901,7 +938,7 @@ internal static class WidgetMenu
         root.Items.Add(sizes);
 
         Section(root);
-        root.Items.Add(Command("More backlight settings…", null, App.Instance.ShowSettingsPage));
+        root.Items.Add(Command("More backlight settings…", null, () => App.Instance.ShowSettingsPage("BacklightCard")));
         return root;
 
         MenuItem EffectChoice(BacklightEffect e)
@@ -1179,6 +1216,26 @@ internal static class WidgetMenu
             x.WidgetMapSource = MapPageViewModel.LibrarySource;
             x.WidgetMap = true;
         })));
+        Section(root, "Visualizer");
+        root.Items.Add(Toggle("Play the visualizer over the map", s.WidgetMapVisualizer, () => ChangeMeters(x =>
+        {
+            x.WidgetMapVisualizer = !x.WidgetMapVisualizer;
+            if (x.WidgetMapVisualizer) x.WidgetMap = true;
+        })));
+        var opacity = Submenu("Opacity", null, $"{Math.Round(s.WidgetMapVisualizerOpacity * 100)}%");
+        foreach (double value in BackdropOpacities)
+        {
+            double v = value;
+            opacity.Items.Add(Choice($"{Math.Round(v * 100)}%", Math.Abs(s.WidgetMapVisualizerOpacity - v) < 0.01, () => ChangeMeters(x =>
+            {
+                x.WidgetMapVisualizerOpacity = v;
+                x.WidgetMapVisualizer = true;
+                x.WidgetMap = true;
+            })));
+        }
+        root.Items.Add(opacity);
+        var lyrics = App.Instance.Lyrics;
+        root.Items.Add(Toggle("Lyrics over the visualizer", s.LyricsOnMap, () => lyrics.OnMap = !lyrics.OnMap));
         // Marking the stations clicked, as in the World map page's key and a dot's own menu
         MapActions.AddMarkItems(root);
         return root;
@@ -1245,6 +1302,7 @@ internal static class WidgetMenu
         if (modern && lyrics.Side != null) places.Add($"Screen {lyrics.Side.ToLowerInvariant()}");
         if (modern && s.LyricsOnArt) places.Add("Album art");
         if (s.LyricsOnVisualizer) places.Add("Visualizer");
+        if (s.LyricsOnMap) places.Add("Map");
         if (s.LyricsUnit) places.Add("Panel");
         bool shown = lyrics.Shown;
         var root = Submenu("Lyrics", LyricsIcon, !shown || places.Count == 0 ? "Off" : string.Join(", ", places));
@@ -1258,6 +1316,7 @@ internal static class WidgetMenu
         if (modern) where.Add(Toggle("Over the album art", s.LyricsOnArt, () => lyrics.OnArt = !lyrics.OnArt, artKey ? "Y" : null));
         where.Add(Toggle("Over the visualizer", s.LyricsOnVisualizer, () => lyrics.OnVisualizer = !lyrics.OnVisualizer,
             modern && !artKey ? "Y" : null));
+        where.Add(Toggle("Over the visualizer on the world map", s.LyricsOnMap, () => lyrics.OnMap = !lyrics.OnMap));
         where.Add(Toggle("Lyrics panel", s.LyricsUnit, ToggleLyricsUnit, modern ? null : "Y"));
         foreach (var item in where)
         {
@@ -1835,6 +1894,13 @@ internal static class WidgetMap
         deck.KeyOpenChanged += (_, _) => ShowKeySoon();
         deck.IsVisibleChanged += (_, _) => ShowKeySoon();
         EventHandler onMarks = (_, _) => Recount(deck);
+        // The lyrics over the map's visualizer, as they're turned on and off here, in the Lyrics menu or in Settings
+        PropertyChangedEventHandler onLyrics = (_, e) =>
+        {
+            if (e.PropertyName is nameof(LyricsService.OnMap) or nameof(LyricsService.Shown)) deck.LyricsOn = app.Lyrics.OnMap;
+        };
+        deck.VisualizerClicked += (_, _) => WidgetMenu.ChangeMeters(x => x.WidgetMapVisualizer = !x.WidgetMapVisualizer);
+        deck.LyricsClicked += (_, _) => app.Lyrics.OnMap = !app.Lyrics.OnMap;
 
         EventHandler onChanged = (_, _) =>
         {
@@ -1846,12 +1912,16 @@ internal static class WidgetMap
             app.StationMap.Changed += onChanged;
             app.MapMarks.Changed -= onMarks;
             app.MapMarks.Changed += onMarks;
+            app.Lyrics.PropertyChanged -= onLyrics;
+            app.Lyrics.PropertyChanged += onLyrics;
+            deck.LyricsOn = app.Lyrics.OnMap;
             Recount(deck);
         };
         deck.Unloaded += (_, _) =>
         {
             app.StationMap.Changed -= onChanged;
             app.MapMarks.Changed -= onMarks;
+            app.Lyrics.PropertyChanged -= onLyrics;
             keyWindow?.Close();
         };
         // The station list is only fetched (or read from this PC) once the map is on screen
@@ -1866,7 +1936,10 @@ internal static class WidgetMap
     /// <summary>Follows the settings after they changed (e.g. MINE / ALL from the menu).</summary>
     public static void Sync(MapDeck deck)
     {
-        deck.KeyOpen = App.Instance.Settings.Current.WidgetMapKeyOpen;
+        var s = App.Instance.Settings.Current;
+        deck.KeyOpen = s.WidgetMapKeyOpen;
+        deck.ShowVisualizer = s.WidgetMapVisualizer;
+        deck.VisualizerOpacity = s.WidgetMapVisualizerOpacity;
         if (deck.ShowsAll == ShowsAll) return;
         deck.ShowsAll = ShowsAll;
         if (deck.IsVisible) _ = LoadAsync(deck);

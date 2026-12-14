@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -32,7 +33,8 @@ public sealed record BacklightSize(string Key, string Name, double Spread);
 /// (every unit on it, and the gaps between them), brightest just past the edge, with a soft shadow where the radio
 /// meets it, and fades out over <see cref="BacklightSize.Spread"/>. It can glow steadily, breathe, fade between
 /// colors, move them around the radio, or follow the music: flash on the beat, pulse with the volume, or show the
-/// spectrum with the bass at the bottom and the treble at the top.
+/// spectrum with the bass at the bottom and the treble at the top. It can light the radio's own panel too, or instead
+/// (<see cref="Places"/>): the same light, across the panel over its finish (see <see cref="PanelLight"/>).
 /// </summary>
 public sealed class Backlight : IDisposable
 {
@@ -83,6 +85,24 @@ public sealed class Backlight : IDisposable
         new("Small", "Small", 55), new("Medium", "Medium", 90), new("Large", "Large", 140),
     };
 
+    /// <summary>Where the light can shine: on the wall behind the radio, on the radio's panel, or both.</summary>
+    public static IReadOnlyList<(string Key, string Name)> Places { get; } = new[]
+    {
+        ("Behind", "Behind the radio, on the wall"), ("Panel", "On the radio's panel"), ("Both", "Behind the radio and on its panel"),
+    };
+
+    public static string FindPlace(string? key) => Places.Any(p => p.Key == key) ? key! : Places[0].Key;
+
+    /// <summary>The light shines on the wall behind the radio.</summary>
+    public static bool LightsWall(Models.AppSettings s) => FindPlace(s.BacklightPlace) != "Panel";
+
+    /// <summary>The light shines on the radio's panel, over its finish.</summary>
+    public static bool LightsPanel(Models.AppSettings s) => FindPlace(s.BacklightPlace) != "Behind";
+
+    /// <summary>How strongly the light shows, from 0.1 to 1.</summary>
+    public static double OpacityOf(Models.AppSettings s) =>
+        Math.Clamp(double.IsFinite(s.BacklightOpacity) ? s.BacklightOpacity : 1, 0.1, 1);
+
     public static BacklightEffect FindEffect(string? key) => Effects.FirstOrDefault(e => e.Key == key) ?? Effects[1];
 
     public static BacklightSize FindSize(string? key) => Sizes.FirstOrDefault(s => s.Key == key) ?? Sizes[1];
@@ -114,6 +134,12 @@ public sealed class Backlight : IDisposable
         catch (FormatException) { return System.Windows.Media.Colors.White; }
     }
 
+    // Each radio's light, so its panel can show it
+    private static readonly ConditionalWeakTable<Window, Backlight> ByRadio = new();
+
+    /// <summary>The light of the radio in this window, if it has one.</summary>
+    public static Backlight? For(Window radio) => ByRadio.TryGetValue(radio, out var light) ? light : null;
+
     // ------------------------------------------------------------------ one radio's backlight
 
     private const int Quarter = 4; // the glow is worked out at a quarter of the screen's resolution, then smoothed up
@@ -142,6 +168,16 @@ public sealed class Backlight : IDisposable
     // This frame's color and brightness for each position along the strip (or each height, for the spectrum)
     private readonly float[] _red = new float[Table], _green = new float[Table], _blue = new float[Table], _bright = new float[Table];
 
+    // The light on the panel: a small picture of the whole radio window, a pixel for every few, smoothed up over the
+    // panel by PanelLayer. Each pixel takes the strip's color at its angle from the middle (or its height, for the
+    // spectrum).
+    private const double PanelCell = 6;
+    private bool _panelOn;
+    private WriteableBitmap? _panelBitmap;
+    private int _panelWidth, _panelHeight;
+    private byte[] _panelAround = Array.Empty<byte>(), _panelUp = Array.Empty<byte>();
+    private uint[] _panelPixels = Array.Empty<uint>();
+
     // Listening to the music
     private const int BandCount = 12;
     private readonly SpectrumAnalysis _analysis = new();
@@ -163,6 +199,7 @@ public sealed class Backlight : IDisposable
     public Backlight(Window radio, WidgetViewModel vm)
     {
         _radio = radio;
+        ByRadio.AddOrUpdate(radio, this);
         _player = vm.Player;
         _art = vm.Art;
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.Linear);
@@ -191,7 +228,17 @@ public sealed class Backlight : IDisposable
         _glow?.BeginAnimation(UIElement.OpacityProperty,
             new DoubleAnimation(dim ? 0 : 1, TimeSpan.FromMilliseconds(dim ? 180 : 320)));
         LightChanged?.Invoke(this, EventArgs.Empty);
+        if (_panelOn) PanelLightChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>
+    /// The light on the radio's panel, while it shines there: a small picture of the whole radio window (opaque, dark
+    /// where the light is), to be stretched smoothly over it. Null while it doesn't, or the light is dimmed.
+    /// </summary>
+    public ImageSource? PanelLight => _panelOn && !_dimmed ? _panelBitmap : null;
+
+    /// <summary><see cref="PanelLight"/> changed: on, off, or a new picture for a new size. Its frames don't raise it.</summary>
+    public event EventHandler? PanelLightChanged;
 
     /// <summary>The light changed: a new frame, or it went on or off.</summary>
     public event EventHandler? LightChanged;
@@ -293,18 +340,24 @@ public sealed class Backlight : IDisposable
     private void Update()
     {
         if (_disposed) return;
-        bool on = Settings.Backlight && _radio.IsVisible && _radio.WindowState != WindowState.Minimized
+        var s = Settings;
+        bool on = s.Backlight && _radio.IsVisible && _radio.WindowState != WindowState.Minimized
             && _radioHwnd != IntPtr.Zero && _radio.ActualWidth > 0;
-        if (!on)
+        bool wall = on && LightsWall(s);
+        SetPanel(on && LightsPanel(s));
+        if (!wall)
         {
-            StopFrames();
-            Listen(false);
             _glow?.Hide();
             if (_lit)
             {
                 _lit = false;
                 LightChanged?.Invoke(this, EventArgs.Empty);
             }
+        }
+        if (!on)
+        {
+            StopFrames();
+            Listen(false);
             return;
         }
         // While the radio is being resized the light stays out, and still, until it has its new size
@@ -313,11 +366,15 @@ public sealed class Backlight : IDisposable
             StopFrames();
             return;
         }
-        // A new glow size needs a new shape; the radio's own size changing is caught by Reshape
-        if ((_shapeDirty || _builtSize != Settings.BacklightSize) && !BuildShape()) return;
-        _shapeDirty = false;
-        ShowGlow();
-        _lit = true;
+        if (wall)
+        {
+            // A new glow size needs a new shape; the radio's own size changing is caught by Reshape
+            if ((_shapeDirty || _builtSize != s.BacklightSize) && !BuildShape()) return;
+            _shapeDirty = false;
+            _image.Opacity = OpacityOf(s);
+            ShowGlow();
+            _lit = true;
+        }
         Draw();
         StartFrames();
         if (_reveal)
@@ -604,7 +661,8 @@ public sealed class Backlight : IDisposable
 
     private void Draw()
     {
-        if (_bitmap == null || _fall.Length == 0) return;
+        bool wall = _lit && _bitmap != null && _fall.Length > 0, panel = _panelOn && _panelBitmap != null;
+        if (!wall && !panel) return;
         double now = _clock.Elapsed.TotalSeconds;
         double dt = Math.Clamp(now - _last, 0, 0.1);
         _last = now;
@@ -613,8 +671,10 @@ public sealed class Backlight : IDisposable
         Hear(now, dt);
         FillTable(effect, now, dt);
 
-        var index = effect.Key == "Spectrum" ? _up : _around;
         float gain = (float)Math.Pow(Math.Clamp(Settings.BacklightBrightness, 0.05, 1), 0.8);
+        if (panel) DrawPanel(effect.Key == "Spectrum" ? _panelUp : _panelAround, gain);
+        if (!wall) return;
+        var index = effect.Key == "Spectrum" ? _up : _around;
         var fall = _fall;
         var pixels = _pixels;
         for (int i = 0; i < pixels.Length; i++)
@@ -638,8 +698,69 @@ public sealed class Backlight : IDisposable
             float r = _red[k] + (1 - _red[k]) * hot, g = _green[k] + (1 - _green[k]) * hot, b = _blue[k] + (1 - _blue[k]) * hot;
             pixels[i] = ((uint)(a * 255 + 0.5f) << 24) | ((uint)(r * a * 255 + 0.5f) << 16) | ((uint)(g * a * 255 + 0.5f) << 8) | (uint)(b * a * 255 + 0.5f);
         }
-        _bitmap.WritePixels(new Int32Rect(0, 0, _width, _height), pixels, _width * 4, 0);
+        _bitmap!.WritePixels(new Int32Rect(0, 0, _width, _height), pixels, _width * 4, 0);
         LightChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // ------------------------------------------------------------------ the light on the panel
+
+    /// <summary>
+    /// Turns the light on the panel on or off, and gives it a picture the radio window's size (a pixel for every
+    /// <see cref="PanelCell"/>), with each pixel's place along the strip worked out once.
+    /// </summary>
+    private void SetPanel(bool on)
+    {
+        bool changed = on != _panelOn;
+        _panelOn = on;
+        if (on)
+        {
+            int w = Math.Max(2, (int)Math.Ceiling(_radio.ActualWidth / PanelCell));
+            int h = Math.Max(2, (int)Math.Ceiling(_radio.ActualHeight / PanelCell));
+            if (_panelBitmap == null || w != _panelWidth || h != _panelHeight)
+            {
+                _panelWidth = w;
+                _panelHeight = h;
+                _panelBitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Pbgra32, null);
+                _panelPixels = new uint[w * h];
+                _panelAround = new byte[w * h];
+                _panelUp = new byte[w * h];
+                double cx = (w - 1) / 2.0, cy = (h - 1) / 2.0;
+                for (int y = 0; y < h; y++)
+                {
+                    byte up = (byte)Math.Clamp((int)((1 - y / (double)(h - 1)) * (Table - 1)), 0, Table - 1);
+                    for (int x = 0; x < w; x++)
+                    {
+                        // As LightAt reads the strip: clockwise from the bottom, in the window's proportions
+                        double around = (Math.Atan2((y - cy) / h, (x - cx) / w) - Math.PI / 2) / (2 * Math.PI);
+                        around -= Math.Floor(around);
+                        _panelAround[y * w + x] = (byte)Math.Min(Table - 1, (int)(around * Table));
+                        _panelUp[y * w + x] = up;
+                    }
+                }
+                changed = true;
+            }
+        }
+        if (changed) PanelLightChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// This frame's light on the panel: each pixel the strip's color at its place, as bright as the strip is there and
+    /// running toward white where it's brightest, on black where it's dark. The panel lays it over its finish at the
+    /// chosen opacity.
+    /// </summary>
+    private void DrawPanel(byte[] index, float gain)
+    {
+        var pixels = _panelPixels;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int k = index[i];
+            float a = _bright[k] * gain;
+            if (a > 1) a = 1;
+            float hot = a * a * 0.3f;
+            float r = (_red[k] + (1 - _red[k]) * hot) * a, g = (_green[k] + (1 - _green[k]) * hot) * a, b = (_blue[k] + (1 - _blue[k]) * hot) * a;
+            pixels[i] = 0xFF000000u | ((uint)(r * 255 + 0.5f) << 16) | ((uint)(g * 255 + 0.5f) << 8) | (uint)(b * 255 + 0.5f);
+        }
+        _panelBitmap!.WritePixels(new Int32Rect(0, 0, _panelWidth, _panelHeight), pixels, _panelWidth * 4, 0);
     }
 
     // ------------------------------------------------------------------ effects

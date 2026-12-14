@@ -394,6 +394,11 @@ public sealed class AppSettings
     /// metals, woods or carbon fiber in <see cref="Controls.PanelFinish.All"/>.
     /// </summary>
     public string PanelFinish { get; set; } = Controls.PanelFinish.MatchKey;
+    /// <summary>
+    /// How strongly the visualizer shows on the panel with the Visualizer finish, over its black metal: from 0.1 (faint)
+    /// to 1 (in place of the metal).
+    /// </summary>
+    public double PanelVisualizerOpacity { get; set; } = 0.6;
     /// <summary>The color of the radio's text: "Default" (each radio's own), "Album" (the album art's) or "#RRGGBB".</summary>
     public string RadioTextColor { get; set; } = Controls.RadioText.DefaultKey;
     /// <summary>The symbols and labels on the radio's keys take the text's color too.</summary>
@@ -515,6 +520,10 @@ public sealed class AppSettings
     public bool WidgetMapKeyOpen { get; set; }
     /// <summary>The size of the radio map's key, as a scale of its standard size (resized with its grip or Ctrl + wheel).</summary>
     public double WidgetMapKeyScale { get; set; } = 1;
+    /// <summary>The visualizer plays over the radio's map while the radio plays; it steps aside while the pointer is over the map.</summary>
+    public bool WidgetMapVisualizer { get; set; }
+    /// <summary>How strongly the visualizer shows over the map, from 0.1 (faint) to 1 (in place of the map).</summary>
+    public double WidgetMapVisualizerOpacity { get; set; } = 1;
 
     // Backlight: an LED strip behind the radio that lights up the wall around it
     public bool Backlight { get; set; }
@@ -530,6 +539,13 @@ public sealed class AppSettings
     public double BacklightSpeed { get; set; } = 1;
     /// <summary>How far the light spreads: one of Controls.Backlight.Sizes, e.g. "Medium".</summary>
     public string BacklightSize { get; set; } = "Medium";
+    /// <summary>
+    /// Where the light shines: "Behind" (on the wall behind the radio), "Panel" (on the radio's own panel, over its
+    /// finish) or "Both". See Controls.Backlight.Places.
+    /// </summary>
+    public string BacklightPlace { get; set; } = "Behind";
+    /// <summary>How strongly the light shows, from 0.1 to 1: on the wall behind the radio, and over the panel's finish.</summary>
+    public double BacklightOpacity { get; set; } = 1;
 
     // Album art and visualizer
     /// <summary>Look up cover art for the playing song online (sends artist and title to Apple iTunes and Deezer).</summary>
@@ -554,6 +570,8 @@ public sealed class AppSettings
     /// full screen.
     /// </summary>
     public bool LyricsOnVisualizer { get; set; }
+    /// <summary>Show them over the visualizer on the radio's world map, while it plays there.</summary>
+    public bool LyricsOnMap { get; set; }
     /// <summary>Show them in a panel of their own on the radio, a piece of the stack like the equalizer.</summary>
     public bool LyricsUnit { get; set; }
     /// <summary>"Above" or "Below" the radio.</summary>

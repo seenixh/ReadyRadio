@@ -1870,24 +1870,164 @@ public sealed class VuMeterDeck : FrameworkElement
 /// <summary>
 /// The brushed-metal plate the VU meters sit in. The modern radio is built on one large plate, so the meters and the
 /// radio read as a single unit. It takes the chosen <see cref="PanelFinish"/> (a metal or a wood), or else the
-/// meters' theme (silver, black or violet).
+/// meters' theme (silver, black or violet). Over the metal plays what plays on the panel (see <see cref="PanelLayer"/>):
+/// the visualizer with the Visualizer finish, and the backlight's light while it shines on the panel.
 /// </summary>
 public sealed class BrushedPlate : FrameworkElement
 {
     private string _themeKey = VuTheme.All[0].Key;
 
+    // The metal, drawn once and kept as a bitmap: it never changes while the radio plays, even with something playing
+    // over it.
+    private readonly DrawingVisual _metal = new() { CacheMode = new BitmapCache { SnapsToDevicePixels = true } };
+
+    // What plays over the metal, while something does: the visualizer, then the backlight's light, each the plate's
+    // part of a picture the size of the radio window, cut to the plate's shape
+    private Canvas? _live;
+    private Grid? _visualizerBox;
+    private Image? _visualizerImage, _lightImage;
+    private PanelLayer? _layer;
+    private Rect _window = Rect.Empty;
+
     public BrushedPlate()
     {
-        // Drawn once and kept as a bitmap: the plate never changes while the radio plays.
-        CacheMode = new BitmapCache { SnapsToDevicePixels = true };
         SnapsToDevicePixels = true;
+        AddVisualChild(_metal);
         Loaded += (_, _) =>
         {
             PanelFinish.Changed -= OnFinishChanged;
             PanelFinish.Changed += OnFinishChanged;
+            JoinLayer();
             InvalidateVisual();
         };
-        Unloaded += (_, _) => PanelFinish.Changed -= OnFinishChanged;
+        Unloaded += (_, _) =>
+        {
+            PanelFinish.Changed -= OnFinishChanged;
+            LeaveLayer();
+        };
+    }
+
+    protected override int VisualChildrenCount => _live == null ? 1 : 2;
+
+    protected override Visual GetVisualChild(int index) =>
+        index == 0 ? _metal : _live ?? throw new ArgumentOutOfRangeException(nameof(index));
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _live?.Arrange(new Rect(finalSize));
+        return finalSize;
+    }
+
+    // ------------------------------------------------------------------ what plays over the metal
+
+    private void JoinLayer()
+    {
+        if (_layer != null || Window.GetWindow(this) is not { } window) return;
+        _layer = PanelLayer.For(window);
+        _layer.Changed += OnLayerChanged;
+        _layer.Join();
+        ShowLive();
+    }
+
+    private void LeaveLayer()
+    {
+        if (_layer == null) return;
+        _layer.Changed -= OnLayerChanged;
+        _layer.Leave();
+        _layer = null;
+        ShowLive();
+    }
+
+    private void OnLayerChanged(object? sender, EventArgs e) => ShowLive();
+
+    /// <summary>Shows what plays on the panel over the metal, at its opacity, or takes it away while nothing does.</summary>
+    private void ShowLive()
+    {
+        var visualizer = _layer?.Visualizer;
+        var light = _layer?.Light;
+        if (visualizer == null && light == null)
+        {
+            if (_live == null) return;
+            LayoutUpdated -= OnLayoutUpdated;
+            RemoveVisualChild(_live);
+            _live = null;
+            _visualizerBox = null;
+            _visualizerImage = _lightImage = null;
+            _window = Rect.Empty;
+            return;
+        }
+        if (_live == null)
+        {
+            // The visualizer's rows are bottom-up; a frame of another shape than the window is cropped evenly
+            _visualizerImage = new Image
+            {
+                Stretch = Stretch.UniformToFill, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, -1),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            RenderOptions.SetBitmapScalingMode(_visualizerImage, BitmapScalingMode.Linear);
+            _visualizerBox = new Grid { ClipToBounds = true };
+            _visualizerBox.Children.Add(_visualizerImage);
+            _lightImage = new Image { Stretch = Stretch.Fill };
+            RenderOptions.SetBitmapScalingMode(_lightImage, BitmapScalingMode.Linear);
+            _live = new Canvas { IsHitTestVisible = false, Clip = LiveClip() };
+            _live.Children.Add(_visualizerBox);
+            _live.Children.Add(_lightImage);
+            AddVisualChild(_live);
+            LayoutUpdated += OnLayoutUpdated;
+            InvalidateMeasure();
+            InvalidateArrange();
+        }
+        _visualizerImage!.Source = visualizer;
+        _visualizerBox!.Visibility = visualizer != null ? Visibility.Visible : Visibility.Collapsed;
+        _visualizerBox.Opacity = PanelLayer.VisualizerOpacity;
+        _lightImage!.Source = light;
+        _lightImage.Visibility = light != null ? Visibility.Visible : Visibility.Collapsed;
+        _lightImage.Opacity = PanelLayer.LightOpacity;
+        _window = Rect.Empty;
+        PlaceLive();
+    }
+
+    private void OnLayoutUpdated(object? sender, EventArgs e) => PlaceLive();
+
+    /// <summary>
+    /// Lays the picture over the whole radio window, in the plate's own coordinates, so the plate shows its own part of
+    /// it: the radio's units moving about, or the radio growing, move it with them.
+    /// </summary>
+    private void PlaceLive()
+    {
+        if (_live == null || Window.GetWindow(this) is not { Content: UIElement root } || !root.IsAncestorOf(this)) return;
+        Rect window;
+        try { window = root.TransformToVisual(this).TransformBounds(new Rect(root.RenderSize)); }
+        catch (InvalidOperationException) { return; }
+        if (window.IsEmpty || window == _window) return;
+        _window = window;
+        foreach (FrameworkElement part in new FrameworkElement[] { _visualizerBox!, _lightImage! })
+        {
+            Canvas.SetLeft(part, window.X);
+            Canvas.SetTop(part, window.Y);
+            part.Width = window.Width;
+            part.Height = window.Height;
+        }
+    }
+
+    /// <summary>The plate's shape, which cuts what plays on it: its pieces, when the units stand on feet.</summary>
+    private Geometry LiveClip()
+    {
+        var size = RenderSize;
+        Geometry clip;
+        if (_feet && _units.Length > 0)
+        {
+            var pieces = new GeometryGroup();
+            foreach (var piece in Pieces(size)) pieces.Children.Add(new RectangleGeometry(piece, CornerRadius, CornerRadius));
+            clip = pieces;
+        }
+        else
+        {
+            var shape = new RectangleGeometry(new Rect(0, 0, size.Width, size.Height + _below), CornerRadius, CornerRadius);
+            clip = _below > 0 ? new CombinedGeometry(GeometryCombineMode.Intersect, shape, new RectangleGeometry(new Rect(size))) : shape;
+        }
+        clip.Freeze();
+        return clip;
     }
 
     private void OnFinishChanged(object? sender, EventArgs e) => InvalidateVisual();
@@ -1985,9 +2125,20 @@ public sealed class BrushedPlate : FrameworkElement
         }
     }
 
-    protected override Size MeasureOverride(Size availableSize) => new(0, 0);
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _live?.Measure(availableSize);
+        return new(0, 0);
+    }
 
     protected override void OnRender(DrawingContext dc)
+    {
+        // The metal goes in a picture of its own, kept as a bitmap under what plays over it, which takes its shape
+        using (var metal = _metal.RenderOpen()) DrawMetal(metal);
+        if (_live != null) _live.Clip = LiveClip();
+    }
+
+    private void DrawMetal(DrawingContext dc)
     {
         var size = RenderSize;
         if (size.Width < 1 || size.Height < 1) return;
