@@ -61,7 +61,9 @@ On a new install the radio opens on its own: the modern radio with the world map
 
 A new install also starts playing **WFDU 89.1**, Fairleigh Dickinson University's station in Teaneck, New Jersey, and keeps it in your library. The radio's screen shows the album art (switch to the visualizer with **V** or the screen's switch), and dots you click on the world maps aren't marked until you turn on **Mark the dots I click**. Press the power key with nothing in the library and the radio just comes on, with the most popular station from your country (as set in Windows) among the map's stations; **NEXT** and **BACK** step through the next most popular.
 
-**Updates install by themselves.** A minute after the app starts, and every 12 hours while it runs, it asks GitHub for the newest release. When there's a newer version, it downloads that release's installer in the background and keeps it only if it matches the SHA-256 checksum published with it. The update then installs with no windows or questions when you close the app (**Exit** from the notification-area icon, or closing the radio when it doesn't keep playing in the notification area). When Windows starts the app at sign-in and an update is waiting, it installs first and the app comes back by itself a few seconds later. If Windows is shutting down, the update waits for next time. Your stations and settings are never touched. Updates are always on. **Settings › About** shows the version and whether an update is waiting, and has **Check for updates now** and a link to the app's repository on GitHub, [github.com/seenixh/ReadyRadio](https://github.com/seenixh/ReadyRadio), with its source code and every release. Versions before this one can't update themselves: install the next release by hand once.
+**Updates.** About once a day the app asks GitHub for the newest release. **Settings › Updates** shows your version and when it last checked; you can check right away there, read what's new in a new version, and download and install it with one click (it comes back on that page, still playing what was playing), or skip it. The page also links to the source code, every release, and GitHub Issues for reporting a problem.
+
+With **Install updates by themselves** on (the default), a new version's installer is downloaded in the background and checked: its size and SHA-256 must match what GitHub published, and it must be a newer Ready Radio. It then goes in with nothing shown at a quiet moment: when the radio is off, nothing is recording, no scheduled recording or alarm is due in the next 15 minutes, none of the app's windows is in front, and the PC has been left alone for a few minutes. It comes back as it was (in the notification area, minimized, or just behind the window you're using) without taking the focus. An update that's waiting also goes in when Windows starts the app at sign-in (the app comes back by itself a few seconds later) or when you exit the app (it isn't started again then). It never goes in while Windows is shutting down. If an update ever doesn't go in, a notification says so once, and it's tried again by itself a day later. With the setting off, a notification says there's a new version, and nothing is downloaded until you choose to. Your stations, settings and recordings are never touched. A check sends GitHub only a request for the newest release. What updates do is noted in the app's log.
 
 ## Build it
 
@@ -77,7 +79,11 @@ To build the installer (also needs [Inno Setup 6](https://jrsoftware.org/isdl.ph
 powershell -ExecutionPolicy Bypass -File tools\publish.ps1
 ```
 
-This publishes the app with .NET included to `dist\ReadyRadio` and builds `dist\ReadyRadio-Setup-<version>.exe`, with its SHA-256 checksum. The version comes from `<Version>` in `src\InternetRadio\InternetRadio.csproj`.
+This publishes the app with .NET included to `dist\ReadyRadio` and builds `dist\ReadyRadio-Setup-<version>.exe`, with its SHA-256 checksum. The version comes from `<Version>` in `src\InternetRadio\InternetRadio.csproj`. For a release, attach the installer and its `.sha256` to a GitHub release tagged `v<version>`, with those names: installed copies update with them (versions before 1.6.0 check the `.sha256`).
+
+`ReadyRadio.exe --update-selftest result.txt` runs the checks of the update logic (reading GitHub's release data, and what the app remembers about the updates it starts).
+
+To try updates without touching a real install, add `-TestInstaller` to `publish.ps1` (or build with `ISCC.exe /DAppVersion=<v> /DTestBuild installer\ReadyRadio.iss`). That installer installs as "Ready Radio Test", adds no Start with Windows entry, and starts the app only for a test copy: one run with the `READYRADIO_DATA` environment variable set to a folder of its own. Such a copy keeps everything in that folder and runs next to a real one, leaving Start with Windows, the media keys and Windows notifications alone (its notifications go in its log), and it doesn't start playing on its first start. It also reads `READYRADIO_TEST_API` (a stand-in for GitHub's latest-release URL, such as a local server on 127.0.0.1), `READYRADIO_TEST_VERSION` (the version it acts as) and `READYRADIO_TEST_QUICK=1` (checks and quiet moments in seconds instead of hours and minutes).
 
 The visualizer uses [projectM](https://github.com/projectM-visualizer/projectm) 4.1.8. Its DLLs are already built into `src\InternetRadio\native\x64`. To rebuild them from source, run `tools\build-projectm.cmd`. It needs CMake, Ninja and the Visual Studio C++ build tools.
 
@@ -407,7 +413,7 @@ Keyboard shortcuts are listed in **Settings**. The keys the radio draws itself (
 | Station logo and album art cache | `%LOCALAPPDATA%\InternetRadio\Cache` (album art in `Cache\art`, up to 400 covers) |
 | Lyrics | `%LOCALAPPDATA%\InternetRadio\Cache\lyrics` |
 | World map station list | `%LOCALAPPDATA%\InternetRadio\Cache\map-stations.json.gz` (about 2.5 MB, refreshed weekly) |
-| A downloaded update, waiting to install | `%LOCALAPPDATA%\InternetRadio\Updates` (removed once it's in) |
+| A downloaded update, waiting to install, and its installer's log | `%LOCALAPPDATA%\InternetRadio\Updates` (removed once it's in) |
 | Your own visualizer presets | `%APPDATA%\InternetRadio\Presets` |
 | Recordings | `Music\Internet Radio Recordings` (can be changed) |
 | Scheduled exports | `Documents\Ready Radio exports` (can be changed) |

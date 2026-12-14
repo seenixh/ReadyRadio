@@ -71,11 +71,18 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Checks of the update logic (nothing else is started): --update-selftest result.txt
+        if (e.Args.Length == 2 && e.Args[0] == "--update-selftest")
+        {
+            Shutdown(UpdateSelfTest.Run(e.Args[1]));
+            return;
+        }
+
         // Opened while an update installs: wait for it, so the app doesn't run from files being replaced
         UpdateService.WaitForInstaller();
 
-        // ---- single instance: a second launch just brings the first one forward
-        string user = Environment.UserName;
+        // ---- single instance: a second launch just brings the first one forward (a test copy has its own)
+        string user = Environment.UserName + (AppPaths.IsTestCopy ? ".Test" : "");
         _singleInstance = new Mutex(true, $"InternetRadio.SingleInstance.{user}", out bool isFirst);
         if (!isFirst && e.Args.Contains("--restart", StringComparer.OrdinalIgnoreCase))
         {
@@ -116,20 +123,22 @@ public partial class App : Application
         Settings = new SettingsService();
         Settings.Load();
 
+        // What became of an update started last time (the installer starts the app again either way: --updated)
+        bool restartedByUpdate = e.Args.Contains("--updated", StringComparer.OrdinalIgnoreCase);
+        CheckLastUpdate(restartedByUpdate);
+        // An update that went in by itself: the windows come back without taking the focus
+        bool silentUpdate = restartedByUpdate && e.Args.Contains("--silent", StringComparer.OrdinalIgnoreCase);
+        _comeBackQuietly = silentUpdate;
+        _comeBackMinimized = silentUpdate && e.Args.Contains("--minimized", StringComparer.OrdinalIgnoreCase);
+
         // Windows starting the app, with an update downloaded: it installs first, and the app starts again once it's
-        // in. Tried once like this for each version, so one that fails can't keep the app from starting.
+        // in. One that didn't go in isn't tried again for a day, so it can't keep the app from starting.
         bool autostart = e.Args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
-        if (autostart && UpdateService.FindReady() is { } update
-            && Settings.Current.UpdateTriedAtStart != update.Version.ToString(3))
+        if (autostart && !restartedByUpdate && InstallAsWindowsStarts())
         {
-            Settings.Current.UpdateTriedAtStart = update.Version.ToString(3);
-            Settings.SaveNow();
-            if (UpdateService.Install(update, relaunch: "autostart"))
-            {
-                _updating = true;
-                Shutdown();
-                return;
-            }
+            _updating = true;
+            Shutdown();
+            return;
         }
         // Windows draws the app on the graphics card unless the user chose the processor: decided for the whole app,
         // before any of its windows opens, so a change waits for a restart
@@ -199,13 +208,14 @@ public partial class App : Application
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;
-        Updates = new UpdateService(Http);
+        Updates = new UpdateService(Http, Settings);
         Controls.DrawClock.Rate = Controls.DrawClock.Valid(Settings.Current.WidgetFps);
         Controls.StarRating.AllowPartial = Settings.Current.PartialStars;
 
         Tray = new TrayService(this);
         Exports = new ExportService(this);
-        MediaControls = MediaControlsService.TryCreate(Player);
+        // (A test copy leaves the media keys to the real one)
+        MediaControls = AppPaths.IsTestCopy ? null : MediaControlsService.TryCreate(Player);
 
         Player.TrackChanged += OnTrackChanged;
         Player.PropertyChanged += (_, args) =>
@@ -274,7 +284,11 @@ public partial class App : Application
             Settings.Current.LastVersion = version;
             Settings.Save();
         }
-        if (startHidden && !IsWidgetVisible)
+        if (silentUpdate)
+        {
+            if (_lastUpdate == Services.UpdateRecord.Outcome.Installed) Log.Info($"Updated to version {version} by itself");
+        }
+        else if (startHidden && !IsWidgetVisible)
             Tray.Notify(AppName, $"Running in the notification area. Click the {AppName} icon to open it.");
         else if (updatedToModes)
             Tray.Notify($"New in {AppName}", "The radio can now be the app's main window, with a title bar. "
@@ -282,10 +296,11 @@ public partial class App : Application
         else if (updated)
             Tray.Notify($"{AppName} was updated", $"It's now version {version}.");
 
-        // A restart for a change in Settings comes back to Settings, still playing what was playing
-        if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase)) ShowSettingsPage();
+        // A restart for a change in Settings comes back to Settings, still playing what was playing (after Download and
+        // install, on the Updates card)
+        if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase)) ShowSettingsPage(restartedByUpdate ? "UpdatesCard" : null);
         bool resume = Settings.Current.ResumeOnStartup || e.Args.Contains("--resume", StringComparer.OrdinalIgnoreCase);
-        if (Settings.IsFirstRun)
+        if (Settings.IsFirstRun && !AppPaths.IsTestCopy) // (a test copy stays quiet)
             PlayWelcomeStation();
         else if (resume && Library.Get(Settings.Current.LastStationId) is { } lastStation)
             Player.Play(lastStation);
@@ -305,8 +320,9 @@ public partial class App : Application
         _started = true;
         Log.Info("Started");
 
-        // Silent updates: a newer version downloads in the background and installs when the app closes
-        Updates.Start();
+        // Updates: checked about once a day; one that may go in by itself goes in at a quiet moment or on Exit
+        StartUpdates();
+        _comeBackQuietly = _comeBackMinimized = false;
     }
 
     /// <summary>
@@ -463,6 +479,11 @@ public partial class App : Application
             _mainWindow = new MainWindow(MainViewModel);
             _mainWindow.Closed += (_, _) => _mainWindow = null;
         }
+        if (_comeBackQuietly && !_mainWindow.IsVisible)
+        {
+            ShowQuietly(_mainWindow);
+            return;
+        }
         _mainWindow.Show();
         if (_mainWindow.WindowState == WindowState.Minimized) _mainWindow.WindowState = WindowState.Normal;
         _mainWindow.Activate();
@@ -576,9 +597,13 @@ public partial class App : Application
             };
             _widget = widget;
         }
-        _widget.Show();
-        if (_widget.WindowState == WindowState.Minimized) _widget.WindowState = WindowState.Normal;
-        _widget.Activate();
+        if (_comeBackQuietly && !_widget.IsVisible) ShowQuietly(_widget);
+        else
+        {
+            _widget.Show();
+            if (_widget.WindowState == WindowState.Minimized) _widget.WindowState = WindowState.Normal;
+            _widget.Activate();
+        }
         Settings.Current.WidgetVisible = true;
         Settings.Save();
         MainViewModel.RaiseWidgetVisibility();
@@ -751,8 +776,7 @@ public partial class App : Application
         }
         // A downloaded update installs now, with no windows: not when Windows is signing out or shutting down (it would
         // be cut off), nor when the app is only restarting
-        if (!_sessionEnding && !_restarting && !_updating && UpdateService.FindReady() is { } update)
-            UpdateService.Install(update);
+        if (!_sessionEnding && !_restarting && !_updating) InstallAtExit();
         _singleInstance?.Dispose();
         base.OnExit(e);
     }

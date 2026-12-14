@@ -3,9 +3,13 @@
 # Output (in .\dist):
 #   ReadyRadio\                              the app's files, which the installer installs
 #   ReadyRadio-Setup-<version>.exe           installer
-#   ReadyRadio-Setup-<version>.exe.sha256    checksum
-# Usage:  powershell -ExecutionPolicy Bypass -File tools\publish.ps1
+#   ReadyRadio-Setup-<version>.exe.sha256    checksum (versions before 1.6.0 check it; later ones use GitHub's own)
+# Attach the installer and its checksum to the GitHub release with these names: installed copies update with them.
+# Usage:  powershell -ExecutionPolicy Bypass -File tools\publish.ps1 [-TestInstaller]
+# -TestInstaller also makes dist\test\ReadyRadio-Setup-<version>-TEST.exe, for trying updates without touching a real
+# install (see installer\ReadyRadio.iss).
 # Needs the .NET 10 SDK and Inno Setup 6. Close the app first: .\dist is emptied before publishing.
+param([switch]$TestInstaller)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $dist = Join-Path $root "dist"
@@ -38,6 +42,10 @@ if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found. Install it from http
 
 & $iscc "/DAppVersion=$version" (Join-Path $root "installer\ReadyRadio.iss") | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Building the installer failed." }
+if ($TestInstaller) {
+    & $iscc "/DAppVersion=$version" /DTestBuild "/O$(Join-Path $dist 'test')" (Join-Path $root "installer\ReadyRadio.iss") | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Building the test installer failed." }
+}
 
 $setup = Join-Path $dist "ReadyRadio-Setup-$version.exe"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()

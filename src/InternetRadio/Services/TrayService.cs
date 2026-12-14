@@ -118,6 +118,7 @@ public sealed class TrayService : IDisposable
     public void Notify(string title, string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
+        if (Quiet(title, text)) return;
         try
         {
             _balloonClicked = null;
@@ -132,6 +133,7 @@ public sealed class TrayService : IDisposable
     /// <summary>A weather alert: with the warning sign, and clicking it opens what <paramref name="clicked"/> shows.</summary>
     public void NotifyAlert(string title, string text, Action clicked)
     {
+        if (Quiet(title, text)) return;
         try
         {
             _balloonClicked = clicked;
@@ -141,6 +143,29 @@ public sealed class TrayService : IDisposable
         {
             Log.Error("Tray notification failed", ex);
         }
+    }
+
+    /// <summary>A notification that does something when it's clicked (no warning sign).</summary>
+    public void Notify(string title, string text, Action clicked)
+    {
+        if (Quiet(title, text)) return;
+        try
+        {
+            _balloonClicked = clicked;
+            _icon.ShowBalloonTip(8000, Truncate(title, 60), Truncate(text, 250), WinForms.ToolTipIcon.None);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Tray notification failed", ex);
+        }
+    }
+
+    /// <summary>A test copy's notifications only go in its log.</summary>
+    private static bool Quiet(string title, string text)
+    {
+        if (!AppPaths.IsTestCopy) return false;
+        Log.Info($"Notification: {title}: {text}");
+        return true;
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";

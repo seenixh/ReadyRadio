@@ -620,20 +620,74 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Updates (see Services.UpdateService) -->
+                <Border x:Name="UpdatesCard" Style="{StaticResource Card}" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Updates" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"
+                                   Text="New versions of Ready Radio are published on GitHub. The app can look for them and install one for you. Your stations, settings and recordings are kept." />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource SoftButton}" Tag="&#xE895;" Content="Check for updates"
+                                    Command="{Binding CheckForUpdatesCommand}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                            <StackPanel>
+                                <TextBlock Text="{Binding UpdateVersion}" FontWeight="SemiBold" />
+                                <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Text="{Binding UpdateStatus}" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- A new version: what's new, and what can be done about it -->
+                        <Border Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}" Margin="0,14,0,0" Padding="16,12,16,14"
+                                CornerRadius="6" Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="{Binding UpdateTitle}" FontWeight="SemiBold" FontSize="15" />
+                                <TextBox Text="{Binding UpdateNotes, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="220"
+                                         VerticalScrollBarVisibility="Auto" Margin="0,8,0,0" Padding="8,6" AutomationProperties.Name="What's new" />
+                                <ProgressBar Height="4" Maximum="100" Value="{Binding UpdateProgress, Mode=OneWay}" Margin="0,12,0,0"
+                                             Visibility="{Binding UpdateIsDownloading, Converter={StaticResource BoolToVis}}" />
+                                <TextBlock Text="{Binding UpdateProblem}" Foreground="#E5484D" TextWrapping="Wrap" Margin="0,10,0,0"
+                                           Visibility="{Binding UpdateProblem, Converter={StaticResource NullToVis}}" />
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Button Style="{StaticResource AccentButton}" Content="{Binding InstallUpdateText}" Command="{Binding InstallUpdateCommand}" Margin="0,0,8,8" />
+                                    <Button Style="{StaticResource SoftButton}" Tag="&#xE774;" Content="Release page" Command="{Binding OpenReleasePageCommand}"
+                                            ToolTip="The new version's page on GitHub, with its installer and what's new" Margin="0,0,8,8" />
+                                    <Button Style="{StaticResource SoftButton}" Content="{Binding SkipVersionText}" Command="{Binding SkipVersionCommand}"
+                                            ToolTip="No reminders about this version, and it's never installed by itself" Margin="0,0,8,8" />
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Text="{Binding UpdateHow}" />
+                            </StackPanel>
+                        </Border>
+
+                        <CheckBox Content="Check for updates automatically" IsChecked="{Binding CheckForUpdatesAutomatically}" Margin="0,16,0,4" />
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="24,0,0,8"
+                                   Text="About once a day, in the background." />
+                        <CheckBox Content="Install updates by themselves" IsChecked="{Binding InstallUpdatesAutomatically}" Margin="0,4"
+                                  IsEnabled="{Binding CheckForUpdatesAutomatically}" />
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="24,0,0,8"
+                                   Text="A new version is downloaded, checked and put in with nothing shown: when the radio is off and the PC has been left alone for a few minutes (it comes back as it was, without taking the focus), as Windows starts the app, or when you exit it. It never interrupts the radio, a recording, or a recording or alarm that's about to start. Off: a notification says there's a new version, and nothing is downloaded until you choose to here. A skipped version is never installed." />
+
+                        <TextBlock Text="What a check sends" FontWeight="SemiBold" Margin="0,8,0,2" />
+                        <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap"
+                                   Text="Only a request to GitHub for the newest release, like opening the releases page in a browser. Nothing about you, this PC, your stations or what you listen to." />
+
+                        <TextBlock Text="Source code" FontWeight="SemiBold" Margin="0,14,0,4" />
+                        <WrapPanel>
+                            <Button Style="{StaticResource ToolButton}" Tag="&#xE71B;" Content="Ready Radio on GitHub" Command="{Binding OpenRepositoryCommand}"
+                                    ToolTip="The source code, open for anyone to read and build" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource ToolButton}" Tag="&#xE896;" Content="All releases" Command="{Binding OpenReleasesCommand}"
+                                    ToolTip="Every version, with its installer and what changed" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource ToolButton}" Tag="&#xE8BD;" Content="Report a problem or suggest an idea" Command="{Binding OpenIssuesCommand}"
+                                    ToolTip="Opens GitHub Issues (a free GitHub account is needed to post)" Margin="0,0,8,4" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- About -->
                 <Border Style="{StaticResource Card}" Margin="0,12,0,0">
                     <StackPanel>
                         <TextBlock Text="About" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="{Binding Version}" />
-                        <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding UpdateStatus}" />
-                        <StackPanel Orientation="Horizontal" Margin="0,10,0,10">
-                            <Button Style="{StaticResource ToolButton}" Tag="&#xE895;" Content="Check for updates now" Command="{Binding CheckForUpdatesCommand}" />
-                            <!-- The app's source code, releases and release notes -->
-                            <Button Style="{StaticResource ToolButton}" Tag="&#xE71B;" Content="github.com/seenixh/ReadyRadio" Margin="8,0,0,0"
-                                    Command="{Binding OpenRepositoryCommand}" AutomationProperties.Name="Open the app's GitHub repository"
-                                    ToolTip="The app's GitHub repository: its source code, every release and what's new in each" />
-                        </StackPanel>
-                        <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,4,0,8"
+                        <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,8,0,8"
                                    Text="Station directory provided by Radio Browser, a free, community-maintained catalog of internet radio stations. Audio playback by LibVLC from the VideoLAN project. Visualizer by projectM (LGPL 2.1) with the Cream of the Crop preset pack. Album art from iTunes and Deezer." />
                         <Button Style="{StaticResource ToolButton}" Tag="&#xE774;" Content="Visit radio-browser.info" Command="{Binding OpenRadioBrowserCommand}"
                                 HorizontalAlignment="Left" />

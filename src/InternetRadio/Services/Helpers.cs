@@ -19,6 +19,7 @@ public static class StartupRegistration
 
     public static void Set(bool enabled)
     {
+        if (AppPaths.IsTestCopy) return; // (a test copy leaves the real one's entry alone)
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true) ?? Registry.CurrentUser.CreateSubKey(RunKey);
@@ -37,6 +38,7 @@ public static class StartupRegistration
     /// </summary>
     public static void Repair()
     {
+        if (AppPaths.IsTestCopy) return;
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);

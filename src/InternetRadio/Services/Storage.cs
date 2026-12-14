@@ -8,10 +8,20 @@ namespace InternetRadio.Services;
 
 public static class AppPaths
 {
-    public static string DataDir { get; } = Path.Combine(
+    /// <summary>
+    /// A copy for testing (the READYRADIO_DATA environment variable names a folder): everything it keeps goes in that
+    /// folder, and it leaves the rest of the PC alone (no Start with Windows, media keys or Windows notifications, and
+    /// it runs next to a real copy). Its updates can be pointed at a test server (see <see cref="UpdateService"/>).
+    /// </summary>
+    public static string? TestRoot { get; } =
+        Environment.GetEnvironmentVariable("READYRADIO_DATA") is { Length: > 0 } root ? Path.GetFullPath(root) : null;
+
+    public static bool IsTestCopy => TestRoot != null;
+
+    public static string DataDir { get; } = TestRoot ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InternetRadio");
 
-    public static string CacheDir { get; } = Path.Combine(
+    public static string CacheDir { get; } = TestRoot != null ? Path.Combine(TestRoot, "Cache") : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InternetRadio", "Cache");
 
     public static string LibraryFile => Path.Combine(DataDir, "library.json");

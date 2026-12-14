@@ -891,11 +891,23 @@ public sealed class SettingsPageViewModel : ObservableObject
         RestoreCommand = RelayCommand.From(Restore);
         ClearLibraryCommand = RelayCommand.From(ClearLibrary, () => app.Library.Stations.Count > 0);
         OpenRadioBrowserCommand = RelayCommand.From(() => Shell.Open("https://www.radio-browser.info"));
-        CheckForUpdatesCommand = AsyncRelayCommand.From(() => app.Updates.CheckAsync(), () => !app.Updates.IsChecking);
-        OpenRepositoryCommand = RelayCommand.From(() => Shell.Open(Services.UpdateService.RepositoryUrl));
+        CheckForUpdatesCommand = AsyncRelayCommand.From(() => app.Updates.CheckAsync(), () => !app.Updates.IsChecking && !app.Updates.IsDownloading);
+        OpenRepositoryCommand = RelayCommand.From(() => Shell.Open(UpdateService.RepositoryUrl));
+        OpenReleasesCommand = RelayCommand.From(() => Shell.Open(UpdateService.ReleasesUrl));
+        OpenIssuesCommand = RelayCommand.From(() => Shell.Open(UpdateService.IssuesUrl));
+        InstallUpdateCommand = RelayCommand.From(() =>
+        {
+            if (app.Updates.IsDownloading) app.Updates.CancelDownload();
+            else _ = app.InstallAvailableUpdateAsync();
+        });
+        OpenReleasePageCommand = RelayCommand.From(() =>
+        {
+            if (app.Updates.Available is { } u) Shell.Open(u.PageUrl);
+        });
+        SkipVersionCommand = RelayCommand.From(() => app.Updates.Skip(!app.Updates.IsSkipped), () => !app.Updates.IsDownloading);
         app.Updates.Changed += (_, _) =>
         {
-            OnPropertyChanged(nameof(UpdateStatus));
+            foreach (string name in UpdateProperties) OnPropertyChanged(name);
             CommandManager.InvalidateRequerySuggested();
         };
         OpenVisualizerCommand = RelayCommand.From(() => app.ShowVisualizer());
@@ -1917,13 +1929,79 @@ public sealed class SettingsPageViewModel : ObservableObject
     public string DataFolder => AppPaths.DataDir;
     public string Version => $"Version {typeof(App).Assembly.GetName().Version?.ToString(3)}";
 
-    // ---- updates
+    // ---- updates (the Updates card; see Services.UpdateService)
 
+    private static readonly string[] UpdateProperties =
+    [
+        nameof(UpdateStatus), nameof(HasUpdate), nameof(UpdateTitle), nameof(UpdateNotes), nameof(UpdateIsDownloading),
+        nameof(UpdateProgress), nameof(UpdateProblem), nameof(InstallUpdateText), nameof(SkipVersionText), nameof(UpdateHow),
+    ];
+
+    public string UpdateVersion => $"Version {UpdateService.CurrentText}";
+
+    /// <summary>When it last looked for a new version, or that it's looking.</summary>
     public string UpdateStatus => _app.Updates.Status;
     public ICommand CheckForUpdatesCommand { get; }
 
+    public bool HasUpdate => _app.Updates.Available != null;
+
+    public string UpdateTitle => _app.Updates.Available is { } u
+        ? $"Version {u.VersionText} is available" + (_app.Updates.IsSkipped ? " (skipped)" : "")
+        : "";
+
+    /// <summary>What's new in it, as plain text.</summary>
+    public string UpdateNotes => _app.Updates.Available is { } u
+        ? Releases.NotesToPlainText(u.Notes) is { Length: > 0 } notes ? notes : "No notes came with this version."
+        : "";
+
+    public bool UpdateIsDownloading => _app.Updates.IsDownloading;
+    public double UpdateProgress => _app.Updates.Progress * 100;
+    public string? UpdateProblem => _app.Updates.Problem;
+
+    /// <summary>Download and install (Cancel while it downloads); a copy that wasn't installed gets it from GitHub.</summary>
+    public ICommand InstallUpdateCommand { get; }
+    public string InstallUpdateText => _app.Updates.IsDownloading ? "Cancel" : UpdateService.Installed ? "Download and install" : "Get it from GitHub";
+    public ICommand OpenReleasePageCommand { get; }
+    public ICommand SkipVersionCommand { get; }
+    public string SkipVersionText => _app.Updates.IsSkipped ? "Don't skip it" : "Skip this version";
+
+    public string UpdateHow =>
+        !UpdateService.Installed
+            ? "This copy wasn't installed with the installer, so it can't update itself. Get the installer from the release page."
+            : _app.Updates.IsDownloading
+                ? "Downloading the installer…"
+                : "Downloads the new installer from GitHub, checks it and runs it (it shows its progress), then the radio opens "
+                  + "again, still playing what was playing. Your stations, settings and recordings are kept.";
+
+    /// <summary>Look for a new version about once a day.</summary>
+    public bool CheckForUpdatesAutomatically
+    {
+        get => S.CheckForUpdates;
+        set
+        {
+            S.CheckForUpdates = value;
+            Save();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>A new version is downloaded and installed by itself, at a quiet moment or on Exit.</summary>
+    public bool InstallUpdatesAutomatically
+    {
+        get => S.InstallUpdatesAutomatically;
+        set
+        {
+            S.InstallUpdatesAutomatically = value;
+            Save();
+            OnPropertyChanged();
+            if (value && _app.Updates.Available != null && !_app.Updates.IsChecking) _ = _app.Updates.CheckAsync(quiet: true);
+        }
+    }
+
     /// <summary>Opens the app's repository on GitHub: its source code, releases and release notes.</summary>
     public ICommand OpenRepositoryCommand { get; }
+    public ICommand OpenReleasesCommand { get; }
+    public ICommand OpenIssuesCommand { get; }
 
     // ---- backlight
 

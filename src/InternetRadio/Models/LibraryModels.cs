@@ -310,10 +310,31 @@ public sealed class AppSettings
     /// <summary>The version that last ran, so the app can say when it was updated.</summary>
     public string? LastVersion { get; set; }
     /// <summary>
-    /// The update last installed as Windows started the app: tried once that way, so a failing one can't keep the app
-    /// from starting (it's still installed when the app closes).
+    /// Versions before 1.6.0: the update last installed as Windows started the app. (Kept so the setting stays; an update
+    /// that doesn't go in is now noted in <see cref="UpdateFailed"/>.)
     /// </summary>
     public string? UpdateTriedAtStart { get; set; }
+
+    // Updates (see Services.UpdateService)
+    /// <summary>Look for a new version on GitHub about once a day.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    /// <summary>
+    /// A new version is downloaded, checked and installed by itself when the radio is off and the PC has been left alone
+    /// for a few minutes, as Windows starts the app, or when you exit. Off: Settings says there's a new version, and
+    /// nothing is downloaded until you choose to.
+    /// </summary>
+    public bool InstallUpdatesAutomatically { get; set; } = true;
+    public DateTime? LastUpdateCheck { get; set; }
+    /// <summary>A version you chose to skip: no reminders about it, and it's never installed by itself.</summary>
+    public string? SkipVersion { get; set; }
+    /// <summary>The version a notification said was available (said once for each version).</summary>
+    public string? UpdateAnnounced { get; set; }
+    /// <summary>The version an installer was started for, and its process: the next start tells whether it went in.</summary>
+    public string? UpdateInstalling { get; set; }
+    public int UpdateInstallerPid { get; set; }
+    /// <summary>A version that didn't go in, and when: it's said once, and tried again by itself a day later.</summary>
+    public string? UpdateFailed { get; set; }
+    public DateTime? UpdateFailedAt { get; set; }
     public bool CloseToTray { get; set; } = true;
     public bool ShowNotifications { get; set; } = true;
     public bool TrayHintShown { get; set; }

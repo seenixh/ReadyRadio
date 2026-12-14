@@ -66,6 +66,9 @@ public partial class SettingsView : UserControl
         SizeChanged += (_, _) => FitIndex();
     }
 
+    /// <summary>One of the page's cards (by name, such as "UpdatesCard"), while the page is showing.</summary>
+    public static FrameworkElement? Card(string name) => _shown?.FindName(name) as FrameworkElement;
+
     /// <summary>Scrolls the page to one of its cards (by name, such as "LyricsCard"): now if it's showing, or when it does.</summary>
     public static void ShowCard(string name)
     {
