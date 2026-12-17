@@ -82,7 +82,8 @@ public static class Log
                 var info = new FileInfo(file);
                 if (info.Exists && info.Length > 1_000_000)
                     File.Move(file, file + ".old", true);
-                File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}");
+                // Personal details are masked before anything is written (see LogPrivacy)
+                File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {LogPrivacy.Scrub(message)}{Environment.NewLine}");
             }
         }
         catch { /* logging must never throw */ }

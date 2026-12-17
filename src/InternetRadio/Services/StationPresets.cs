@@ -5,7 +5,8 @@ namespace InternetRadio.Services;
 /// <summary>
 /// The radio's six preset buttons, like a car radio's: each holds a station (put there by holding the button while it
 /// plays, from the button's own list of favorites, or from the Favorites page) and plays it when pressed. A station on
-/// a button is a favorite too. Settings keep them as station ids, in button order.
+/// a button is a favorite too. A station is on one button at a time: to move it, take it off the button it's on first.
+/// Settings keep them as station ids, in button order.
 /// </summary>
 public sealed class StationPresetsService
 {
@@ -51,19 +52,33 @@ public sealed class StationPresetsService
         return number >= 1 && number <= Math.Min(Count, ids.Count) ? _library.Get(ids[number - 1]) : null;
     }
 
+    /// <summary>The button (1 to 12) a station is on, leaving out one button; 0 when it's on none.</summary>
+    public int ButtonOf(string? stationId, int except = 0)
+    {
+        if (stationId == null) return 0;
+        for (int n = 1; n <= Count; n++)
+            if (n != except && StationAt(n)?.Id == stationId) return n;
+        return 0;
+    }
+
+    /// <summary>"preset 3", or "preset 9, in the hidden second row".</summary>
+    public string Describe(int number) => number > ShownCount ? $"preset {number}, in the hidden second row," : $"preset {number}";
+
     /// <summary>
     /// Puts a station of the library on a button, in place of the one there before, and makes it a favorite; or
-    /// empties the button (null).
+    /// empties the button (null). False when the station is on another button: it has to come off that one first.
     /// </summary>
-    public void Set(int number, Station? station)
+    public bool Set(int number, Station? station)
     {
-        if (number < 1 || number > Count) return;
+        if (number < 1 || number > Count) return false;
+        if (station != null && ButtonOf(station.Id, number) > 0) return false;
         if (station is { IsFavorite: false }) station.IsFavorite = true;
         var ids = _settings.Current.StationPresets;
         while (ids.Count < Count) ids.Add(null);
-        if (ids[number - 1] == station?.Id) return;
+        if (ids[number - 1] == station?.Id) return true;
         ids[number - 1] = station?.Id;
         _settings.Save();
         Changed?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 }

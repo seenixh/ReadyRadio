@@ -20,6 +20,7 @@ public partial class App : Application
     private EventWaitHandle? _activateSignal;
     private MainWindow? _mainWindow;
     private Window? _widget;
+    private WidgetViewModel? _radio;
     private VisualizerWindow? _visualizerWindow;
     private bool _exiting;
     private bool _started;
@@ -122,6 +123,8 @@ public partial class App : Application
         bool imported = ExportService.ApplyPendingImport();
         Settings = new SettingsService();
         Settings.Load();
+        // The log masks the area set for the weather and local stations, as it is at the moment
+        LogPrivacy.AreaWords = () => new[] { Settings.Current.Weather?.Town, Settings.Current.Weather?.PostalCode, Settings.Current.Weather?.State };
 
         // What became of an update started last time (the installer starts the app again either way: --updated)
         bool restartedByUpdate = e.Args.Contains("--updated", StringComparer.OrdinalIgnoreCase);
@@ -318,7 +321,7 @@ public partial class App : Application
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Local.EnsureFreshAsync());
 
         _started = true;
-        Log.Info("Started");
+        Log.Info($"Started: Ready Radio {UpdateService.CurrentText} on {LogReport.WindowsText}");
 
         // Updates: checked about once a day; one that may go in by itself goes in at a quiet moment or on Exit
         StartUpdates();
@@ -589,7 +592,7 @@ public partial class App : Application
         if (_exiting || MainViewModel == null) return;
         if (_widget == null)
         {
-            var vm = new WidgetViewModel(this);
+            var vm = Radio;
             Window widget = Settings.Current.WidgetStyle == "Vintage" ? new RadioWidget(vm) : new ModernRadio(vm);
             widget.Closed += (_, _) =>
             {
@@ -608,6 +611,14 @@ public partial class App : Application
         Settings.Save();
         MainViewModel.RaiseWidgetVisibility();
     }
+
+    /// <summary>
+    /// What the radio is doing (its band and dial, and whether WX put the weather on and what it goes back to). One for
+    /// as long as the app runs: closing the radio's window (it keeps playing in the notification area), or switching
+    /// between the modern and vintage radio or in and out of widget mode, opens a window on the same radio, so the WX
+    /// key is still lit and still goes back to what was playing.
+    /// </summary>
+    public WidgetViewModel Radio => _radio ??= new WidgetViewModel(this);
 
     public void HideWidget()
     {
@@ -641,21 +652,14 @@ public partial class App : Application
     public void RefreshWidgetLayout() => (_widget as IRadioWidget)?.ApplyLayoutSettings();
 
     /// <summary>
-    /// A severe weather alert interrupts the broadcast: the radio, when it's open, plays the local weather (and its WX
-    /// key goes back); otherwise the first weather station plays. False when there's no weather station to switch to.
+    /// A severe weather alert interrupts the broadcast: the radio plays the local weather as its WX key does, open or
+    /// not, so WX goes back to what was playing. False when there's no weather station to switch to.
     /// </summary>
     private bool InterruptForWeather()
     {
-        if (_widget?.DataContext is WidgetViewModel radio)
-        {
-            radio.InterruptForWeather();
-            return radio.IsWeatherOn;
-        }
-        if (Player.CurrentStation is { } now && Weather.Find(now.Id) != null) return true;
-        var stations = Weather.BandStations;
-        if (stations.Count == 0) return false;
-        Player.Play(stations[0], stations);
-        return true;
+        // Through the radio even while its window is closed, so its WX key is lit when it opens and goes back
+        Radio.InterruptForWeather();
+        return Radio.IsWeatherOn;
     }
 
     /// <summary>Switches between the modern and the vintage radio, keeping it where it was.</summary>

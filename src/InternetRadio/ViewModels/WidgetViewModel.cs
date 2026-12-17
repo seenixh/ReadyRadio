@@ -635,8 +635,15 @@ public sealed class WidgetViewModel : ObservableObject
             Note(number, $"Preset {number}", $"{saved.Name} is on it already.");
             return;
         }
+        // A station goes on one button at a time
+        if (_app.Presets.ButtonOf(saved.Id, number) is var other and > 0)
+        {
+            Note(number, $"Preset {number}", $"{saved.Name} is on {_app.Presets.Describe(other)} already. To put it here, " +
+                                            $"take it off that button first: right-click it and choose Empty it.");
+            return;
+        }
         bool wasFavorite = saved.IsFavorite;
-        _app.Presets.Set(number, saved);
+        if (!_app.Presets.Set(number, saved)) return;
         OnPropertyChanged(nameof(IsFavorite));
         Note(number, $"Preset {number}", wasFavorite
             ? $"{saved.Name} is on it now."

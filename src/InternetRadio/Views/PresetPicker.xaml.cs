@@ -6,7 +6,11 @@ using InternetRadio.Models;
 namespace InternetRadio.Views;
 
 /// <summary>A favorite in a preset button's list: its name, where it's from and what it plays, and the buttons it's on.</summary>
-public sealed record PresetPickerRow(Station Station, string Name, string Detail, bool IsOnThisButton);
+/// <summary>A favorite to pick for a button. One on another button can't be picked: it goes on one button at a time.</summary>
+public sealed record PresetPickerRow(Station Station, string Name, string Detail, bool IsOnThisButton, string? OnOtherButton = null)
+{
+    public bool CanPick => OnOtherButton == null;
+}
 
 /// <summary>
 /// A preset button's right-click window: the favorites to choose from (the one on the button ticked), a link to the

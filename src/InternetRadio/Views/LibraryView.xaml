@@ -130,13 +130,14 @@
                     <MenuItem Header="Add to preset button" Icon="&#xE718;" ItemsSource="{Binding PresetChoices}"
                               InputGestureText="{Binding PresetSummary}"
                               Visibility="{Binding ShowsPresets, Converter={StaticResource BoolToVis}}"
-                              ToolTip="Put this station on one of the radio's preset buttons. Pick a ticked one to take it off.">
+                              ToolTip="Put this station on one of the radio's preset buttons. Pick a ticked one to take it off. A station goes on one button at a time.">
                         <MenuItem.ItemContainerStyle>
                             <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
                                 <Setter Property="Header" Value="{Binding Header}" />
                                 <Setter Property="InputGestureText" Value="{Binding Station}" />
                                 <Setter Property="IsCheckable" Value="True" />
                                 <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                                <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
                                 <Setter Property="Command" Value="{Binding DataContext.SetPresetCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                 <Setter Property="CommandParameter" Value="{Binding Number}" />
                             </Style>

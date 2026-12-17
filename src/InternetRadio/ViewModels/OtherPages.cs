@@ -895,6 +895,10 @@ public sealed class SettingsPageViewModel : ObservableObject
         OpenRepositoryCommand = RelayCommand.From(() => Shell.Open(UpdateService.RepositoryUrl));
         OpenReleasesCommand = RelayCommand.From(() => Shell.Open(UpdateService.ReleasesUrl));
         OpenIssuesCommand = RelayCommand.From(() => Shell.Open(UpdateService.IssuesUrl));
+        SaveLogsCommand = RelayCommand.From(SaveLogsAndSay);
+        ReportProblemCommand = RelayCommand.From(ReportProblem);
+        OpenLogFolderCommand = RelayCommand.From(() => Shell.ShowInExplorer(AppPaths.LogFile));
+        ShowSavedLogsCommand = RelayCommand.From(() => { if (SavedLogs != null) Shell.ShowInExplorer(SavedLogs); }, () => SavedLogs != null);
         InstallUpdateCommand = RelayCommand.From(() =>
         {
             if (app.Updates.IsDownloading) app.Updates.CancelDownload();
@@ -2067,6 +2071,74 @@ public sealed class SettingsPageViewModel : ObservableObject
     public ICommand OpenRepositoryCommand { get; }
     public ICommand OpenReleasesCommand { get; }
     public ICommand OpenIssuesCommand { get; }
+
+    // ---- problems and logs
+
+    public ICommand SaveLogsCommand { get; }
+    public ICommand ReportProblemCommand { get; }
+    public ICommand OpenLogFolderCommand { get; }
+    public ICommand ShowSavedLogsCommand { get; }
+
+    /// <summary>Where the logs were last saved to, while the app runs: the card says so.</summary>
+    public string? SavedLogs
+    {
+        get => _savedLogs;
+        private set
+        {
+            _savedLogs = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SavedLogsText));
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+    private string? _savedLogs;
+
+    public string? SavedLogsText => _savedLogs == null ? null : $"Saved to {_savedLogs}";
+
+    /// <summary>Asks where, and saves the logs there in one file; null when cancelled or it couldn't be saved.</summary>
+    private string? SaveLogs()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save Ready Radio's logs",
+            Filter = "Text file (*.txt)|*.txt",
+            FileName = LogReport.FileName,
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+        };
+        if (dialog.ShowDialog() != true) return null;
+        try
+        {
+            LogReport.Save(dialog.FileName, _app);
+        }
+        catch (Exception ex)
+        {
+            App.ReportError("Couldn't save the logs", ex);
+            return null;
+        }
+        Log.Info("The logs were saved to a file, to send");
+        SavedLogs = dialog.FileName;
+        return dialog.FileName;
+    }
+
+    private void SaveLogsAndSay()
+    {
+        if (SaveLogs() is not { } path) return;
+        if (Dialogs.Message(Dialogs.Owner, "Logs saved", $"The logs are saved in one file.\n\nIt's here: {path}\n\n" +
+                "Send it to whoever is looking into the problem, or attach it to a report on GitHub. Open it first if you'd like to " +
+                "see what's in it: your personal details are masked.", Dialogs.InfoIcon, ["Show in folder", "OK"], defaultButton: 1) == 0)
+            Shell.ShowInExplorer(path);
+    }
+
+    /// <summary>Saves the logs, then opens GitHub's form for a new issue (with the version and Windows filled in).</summary>
+    private void ReportProblem()
+    {
+        if (SaveLogs() is not { } path) return;
+        Shell.Open(LogReport.IssueUrl());
+        if (Dialogs.Message(Dialogs.Owner, "Report a problem", $"The logs are saved in one file.\n\nIt's here: {path}\n\n" +
+                "GitHub's form for a new issue is opening in your browser (posting needs a free GitHub account). Say what happened, " +
+                "then drag the file into the form's box to attach it.", Dialogs.InfoIcon, ["Show in folder", "OK"], defaultButton: 1) == 0)
+            Shell.ShowInExplorer(path);
+    }
 
     // ---- backlight
 

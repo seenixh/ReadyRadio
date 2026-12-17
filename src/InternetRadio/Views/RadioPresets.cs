@@ -246,7 +246,11 @@ public static class RadioPresets
                 }
             var rows = app.Library.Stations.Where(s => s.IsFavorite)
                 .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
-                .Select(s => new PresetPickerRow(s, s.Name, Detail(s, onButtons.GetValueOrDefault(s.Id)), key.Station?.Id == s.Id))
+                .Select(s => new PresetPickerRow(s, s.Name, Detail(s, onButtons.GetValueOrDefault(s.Id)), key.Station?.Id == s.Id,
+                    // On another button: it goes on one at a time
+                    app.Presets.ButtonOf(s.Id, key.Number) is var other and > 0 && key.Station?.Id != s.Id
+                        ? $"It's on {app.Presets.Describe(other).TrimEnd(',')}. To put it here, take it off that button first: right-click it and choose Empty it."
+                        : null))
                 .ToList();
 
             var picker = new PresetPicker(key.Number, key.Station, rows, vm.SecondPresetRow);

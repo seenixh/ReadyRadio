@@ -93,7 +93,8 @@
                 <ItemsControl x:Name="Favorites">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource Row}" Click="Favorite_Click" AutomationProperties.Name="{Binding Name}">
+                            <Button Style="{StaticResource Row}" Click="Favorite_Click" AutomationProperties.Name="{Binding Name}"
+                                    IsEnabled="{Binding CanPick}" ToolTip="{Binding OnOtherButton}" ToolTipService.ShowOnDisabled="True">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="22" />
@@ -114,6 +115,9 @@
                                 <DataTrigger Binding="{Binding IsOnThisButton}" Value="True">
                                     <Setter TargetName="Check" Property="Visibility" Value="Visible" />
                                     <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding CanPick}" Value="False">
+                                    <Setter TargetName="Name" Property="Opacity" Value="0.5" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

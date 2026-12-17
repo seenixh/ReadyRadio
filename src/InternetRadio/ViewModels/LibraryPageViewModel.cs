@@ -213,16 +213,26 @@ public sealed class LibraryPageViewModel : ObservableObject
 
     /// <summary>
     /// The radio's preset buttons, for the menu of the station picked on the Favorites page: the station on each, and
-    /// a tick on the ones that hold this station.
+    /// a tick on the ones that hold this station. A station goes on one button at a time, so while it's on one, the
+    /// others can't be picked (the ticked one takes it off).
     /// </summary>
-    public IReadOnlyList<PresetChoice> PresetChoices => Enumerable.Range(1, _app.Presets.ShownCount).Select(n =>
+    public IReadOnlyList<PresetChoice> PresetChoices
     {
-        var on = _app.Presets.StationAt(n);
-        return new PresetChoice(n, n < 10 ? $"Button _{n}" : $"Button {n}", on?.Name ?? "Empty", on != null && on.Id == _selectedStation?.Id);
-    }).ToList();
+        get
+        {
+            bool onOne = _app.Presets.ButtonOf(_selectedStation?.Id) > 0;
+            return Enumerable.Range(1, _app.Presets.ShownCount).Select(n =>
+            {
+                var on = _app.Presets.StationAt(n);
+                bool holdsIt = on != null && on.Id == _selectedStation?.Id;
+                return new PresetChoice(n, n < 10 ? $"Button _{n}" : $"Button {n}", on?.Name ?? "Empty", holdsIt, holdsIt || !onOne);
+            }).ToList();
+        }
+    }
 
-    /// <summary>The preset buttons the station picked is on, for its menu: "2", "1, 4", or nothing.</summary>
-    public string PresetSummary => string.Join(", ", PresetChoices.Where(c => c.IsChecked).Select(c => c.Number));
+    /// <summary>The preset buttons the station picked is on, for its menu: "2", "1, 4", or nothing (the hidden second row's too).</summary>
+    public string PresetSummary => string.Join(", ", Enumerable.Range(1, StationPresetsService.Count)
+        .Where(n => _selectedStation != null && _app.Presets.StationAt(n)?.Id == _selectedStation.Id));
 
     private void RaisePresets()
     {
@@ -693,7 +703,7 @@ public sealed class LibraryPageViewModel : ObservableObject
 /// A preset button in the Favorites page's menu: its number, its text, the name of the station on it (or "Empty"), and
 /// whether it holds the station picked.
 /// </summary>
-public sealed record PresetChoice(int Number, string Header, string Station, bool IsChecked);
+public sealed record PresetChoice(int Number, string Header, string Station, bool IsChecked, bool IsEnabled);
 
 internal static class ComparerExtensions
 {

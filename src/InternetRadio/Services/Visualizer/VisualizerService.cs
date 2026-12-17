@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using InternetRadio.Infrastructure;
+using Microsoft.Win32;
 
 namespace InternetRadio.Services.Visualizer;
 
@@ -18,6 +19,8 @@ namespace InternetRadio.Services.Visualizer;
 public sealed unsafe class VisualizerService : ObservableObject, IDisposable
 {
     private const int IdleShutdownSeconds = 45;
+    // A picture that hasn't changed for this long (with the visualizer showing) means its OpenGL context is dead
+    private const double StillSeconds = 6;
 
     private readonly SettingsService _settings;
     private readonly Dispatcher _ui;
@@ -43,6 +46,13 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
     private volatile bool _presetFailed;
     private string? _failMessage;
 
+    // The render thread starts over with a new OpenGL context: Windows woke from sleep, the displays changed, or the
+    // picture stopped coming or changing (a graphics driver that was reset leaves the old context drawing nothing new)
+    private volatile bool _restart;
+    private DateTime _lastStillRestart = DateTime.MinValue;
+    private readonly DispatcherTimer _watchdog;
+    private int _watchedFrame = -1, _stalledTicks;
+
     private volatile string? _error;
     private string? _presetName;
     private string? _presetCategory;
@@ -57,6 +67,58 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
         _ui = Application.Current.Dispatcher;
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "projectM-4.dll")))
             _error = "The visualizer's files are missing from the app folder (projectM-4.dll).";
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        _watchdog = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background, (_, _) => Watch(), _ui);
+        _watchdog.Start();
+    }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume) StartAgain("Windows woke from sleep");
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => StartAgain("the displays changed");
+
+    /// <summary>Has the render thread, when it's running, start over with a new OpenGL context.</summary>
+    private void StartAgain(string why)
+    {
+        lock (_clientLock)
+        {
+            if (_thread == null) return;
+        }
+        Log.Info($"Visualizer: starting it again ({why})");
+        _restart = true;
+        _wake.Set();
+        _frameWanted.Set();
+    }
+
+    /// <summary>
+    /// Every few seconds (UI thread): while a view shows the visualizer, a new frame comes at least twice a second. None
+    /// for 10 seconds means the render thread is stuck: that goes in the log, and it's told to start over.
+    /// </summary>
+    private void Watch()
+    {
+        int clients;
+        bool running;
+        lock (_clientLock)
+        {
+            clients = _clients.Count;
+            running = _thread != null;
+        }
+        int frame;
+        lock (_frameLock) frame = _frameId;
+        if (clients == 0 || !running || frame != _watchedFrame)
+        {
+            _watchedFrame = frame;
+            _stalledTicks = 0;
+            return;
+        }
+        if (++_stalledTicks == 2)
+        {
+            Log.Error("Visualizer stalled: no new picture for 10 seconds while it was showing");
+            StartAgain("it stalled");
+        }
     }
 
     public static string VisualizerDir => Path.Combine(AppContext.BaseDirectory, "visualizer");
@@ -262,13 +324,16 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
             timerRaised = true;
             var clock = Stopwatch.StartNew();
             var beatWaits = new WaitHandle[] { _frameWanted, _wake };
+            _restart = false;
+            uint sum1 = 0, sum2 = 0;
+            double stillSince = -1;
             double nextFrame = 0;
             double idleSince = -1;
             double lastAudio = 0, audioSince = -1;
             float peak = 0;
             bool levelLogged = false;
 
-            while (!_shutdown)
+            while (!_shutdown && !_restart)
             {
                 gl.PumpMessages();
                 var (width, height, clients, onBeat) = WantedSize();
@@ -367,6 +432,23 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
                 int bytes = gl.Width * gl.Height * 4;
                 if (_back.Length != bytes) _back = new byte[bytes];
                 fixed (byte* b = _back) gl.ReadPixels(b);
+
+                // The same picture again (or the one before it, as the two buffers take turns) for several seconds:
+                // the context is drawing nothing new. Start over, at most every two minutes (a preset may be still).
+                uint sum = Checksum(_back, bytes);
+                double seen = clock.Elapsed.TotalSeconds;
+                if (sum != sum1 && sum != sum2) stillSince = -1;
+                else if (stillSince < 0) stillSince = seen;
+                else if (seen - stillSince > StillSeconds && DateTime.UtcNow - _lastStillRestart > TimeSpan.FromMinutes(2))
+                {
+                    _lastStillRestart = DateTime.UtcNow;
+                    Log.Error($"Visualizer: its picture stopped changing for {StillSeconds:0} seconds");
+                    Log.Info("Visualizer: starting it again (a frozen picture)");
+                    _restart = true;
+                }
+                sum2 = sum1;
+                sum1 = sum;
+
                 lock (_frameLock)
                 {
                     (_front, _back) = (_back, _front);
@@ -448,6 +530,20 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
 
     private void SetRunning(bool running) => _ui.InvokeAsync(() => IsRunning = running);
 
+    /// <summary>A quick fingerprint of a frame, from about a thousand of its pixels.</summary>
+    private static uint Checksum(byte[] pixels, int bytes)
+    {
+        int step = Math.Max(4, bytes / 1024 & ~3);
+        uint hash = 2166136261;
+        for (int i = 0; i + 3 < bytes; i += step)
+        {
+            hash = (hash ^ pixels[i]) * 16777619;
+            hash = (hash ^ pixels[i + 1]) * 16777619;
+            hash = (hash ^ pixels[i + 2]) * 16777619;
+        }
+        return hash;
+    }
+
     private void ApplyTiming()
     {
         if (_pm == IntPtr.Zero) return;
@@ -489,6 +585,9 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _watchdog.Stop();
         _shutdown = true;
         _wake.Set();
         Thread? t;

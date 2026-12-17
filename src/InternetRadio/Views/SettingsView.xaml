@@ -724,6 +724,31 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Problems and logs (see Services.LogReport and Services.LogPrivacy) -->
+                <Border x:Name="LogsCard" Style="{StaticResource Card}" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Problems and logs" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"
+                                   Text="Ready Radio keeps a log of what it does and what goes wrong: errors and crashes with their details, streams that fail, and updates. To have a problem looked at, save the logs in one file and send it, or report the problem on GitHub with the file attached." />
+                        <WrapPanel>
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xE74E;" Content="Save logs…" Command="{Binding SaveLogsCommand}"
+                                    ToolTip="Saves the logs, with this copy's version and Windows, in one text file to send" Margin="0,0,8,8" />
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xEBE8;" Content="Report a problem…" Command="{Binding ReportProblemCommand}"
+                                    ToolTip="Saves the logs, then opens GitHub's form for a new issue, to attach them to (a free GitHub account is needed to post)" Margin="0,0,8,8" />
+                            <Button Style="{StaticResource ToolButton}" Tag="&#xE838;" Content="Open the log folder" Command="{Binding OpenLogFolderCommand}"
+                                    ToolTip="Shows app.log, where the app writes its log" Margin="0,0,8,8" />
+                        </WrapPanel>
+                        <DockPanel Visibility="{Binding SavedLogsText, Converter={StaticResource NullToVis}}" Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Tag="&#xE838;" Content="Show in folder"
+                                    Command="{Binding ShowSavedLogsCommand}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            <TextBlock Text="{Binding SavedLogsText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Text="What the logs leave out" FontWeight="SemiBold" Margin="0,4,0,2" />
+                        <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap"
+                                   Text="Your personal details are masked before anything is written: your Windows user name and user folder, this PC's name, email addresses, IP addresses, coordinates, and the town, ZIP or postal code and state set for your weather and local stations. The file saved is plain text, so you can read it before you send it. It does name the stations you played, which most problems are about." />
+                    </StackPanel>
+                </Border>
+
                 <!-- About -->
                 <Border Style="{StaticResource Card}" Margin="0,12,0,0">
                     <StackPanel>
