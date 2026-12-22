@@ -71,6 +71,9 @@ public sealed class LikedSongsService : ObservableObject
     /// <summary>The song that's playing is one of the liked songs.</summary>
     public bool IsCurrentLiked => Find(_player.NowPlaying) != null;
 
+    /// <summary>Whether the song that's playing is on the list, or null while the station hasn't said what it is.</summary>
+    public bool? CurrentOnList => CanLikeCurrent ? IsCurrentLiked : null;
+
     /// <summary>"Like this song" or "Unlike this song", for tooltips and menus.</summary>
     public string CurrentLikeText => !CanLikeCurrent ? "Like this song (the station hasn't said what's playing)"
         : IsCurrentLiked ? "Liked: click to remove it from your liked songs" : "Like this song";
@@ -79,6 +82,7 @@ public sealed class LikedSongsService : ObservableObject
     {
         OnPropertyChanged(nameof(CanLikeCurrent));
         OnPropertyChanged(nameof(IsCurrentLiked));
+        OnPropertyChanged(nameof(CurrentOnList));
         OnPropertyChanged(nameof(CurrentLikeText));
         // The heart buttons' commands ask again whether there's a song to like
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();

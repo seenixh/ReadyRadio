@@ -15,7 +15,7 @@
     <AssemblyTitle>Ready Radio</AssemblyTitle>
     <Company>seenixh</Company>
     <Authors>seenixh</Authors>
-    <Version>1.8.0</Version>
+    <Version>1.9.5</Version>
     <PlatformTarget>x64</PlatformTarget>
     <!-- WPF Fluent theme (ThemeMode) is still flagged experimental -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
@@ -43,6 +43,10 @@
     <Resource Include="Assets\radio.ico" />
     <Resource Include="Assets\radio.png" />
     <Resource Include="Assets\radio-small.png" />
+    <Resource Include="Assets\favorite-station.png" />
+    <Resource Include="Assets\favorite-song.png" />
+    <!-- The moon's color and height, for the picture of its phase (NASA's CGI Moon Kit) -->
+    <Resource Include="Assets\Moon\*.jpg" />
     <!-- World map outlines (Natural Earth, public domain), gzipped JSON -->
     <EmbeddedResource Include="Assets\Map\*.json.gz" LogicalName="InternetRadio.Assets.Map.%(Filename)%(Extension)" />
   </ItemGroup>

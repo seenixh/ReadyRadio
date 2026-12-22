@@ -167,7 +167,7 @@ public static class MapActions
         if (!string.IsNullOrWhiteSpace(station.Homepage))
         {
             menu.Items.Add(new Separator());
-            menu.Items.Add(Views.WidgetMenu.Command("Open station website", "\uE774", () => Shell.Open(station.Homepage)));
+            menu.Items.Add(Views.WidgetMenu.Command("Open station website", "\uE774", () => Shell.OpenWebsite(station.Homepage)));
         }
         AddMarkItems(menu, station);
         menu.IsOpen = true;

@@ -98,11 +98,11 @@ public sealed class LyricsPanel : Grid
         Loaded += (_, _) => Attach();
         Unloaded += (_, _) => Detach();
         SizeChanged += (_, _) => Fit();
-        IsVisibleChanged += (_, _) =>
+        OnScreen.Watch(this, () =>
         {
             UpdateCrawl();
-            if (IsVisible) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => FollowLine(animate: false));
-        };
+            if (OnScreen.Is(this)) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => FollowLine(animate: false));
+        });
     }
 
     /// <summary>The size of the words this place gives them, before the size chosen for the lyrics.</summary>
@@ -395,7 +395,7 @@ public sealed class LyricsPanel : Grid
     /// <summary>A station's lyrics scroll on their own while they're shown and auto-scroll is on.</summary>
     private void UpdateCrawl()
     {
-        bool run = _service is { State: LyricsState.Found, Follows: false } && AutoScroll && IsVisible && _lines.Count > 0;
+        bool run = _service is { State: LyricsState.Found, Follows: false } && AutoScroll && OnScreen.Is(this) && _lines.Count > 0;
         if (run == _crawl.IsEnabled) return;
         if (run) _crawl.Start();
         else _crawl.Stop();

@@ -8,7 +8,6 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
-using System.Windows.Threading;
 using InternetRadio.Infrastructure;
 using InternetRadio.Services;
 using Clock = InternetRadio.Infrastructure.Clock;
@@ -17,11 +16,10 @@ namespace InternetRadio.Controls;
 
 /// <summary>
 /// The local forecast in the modern radio's album art window while the weather plays, a page at a time: first the
-/// conditions now, over the next five days by day and by night in icons and temperatures, then the forecast a part at a
-/// time ("Tonight", "Saturday", …) in the weather service's own words, as the weather radio reads it. A part too long
-/// for one page goes on over the next. The pages move on by themselves; the arrows at the bottom, the wheel, or a click
-/// on a part's dot go back and forth. A click on a dot keeps the page until the card's opened again. The town and any
-/// alert stay at the top.
+/// conditions now with the moon's phase beside them, over the next five days by day and by night in icons and
+/// temperatures, then the forecast a part at a time ("Tonight", "Saturday", …) in the weather service's own words, as the
+/// weather radio reads it. A part too long for one page goes on over the next. A page stays until it's turned: with the
+/// arrows at the bottom, the wheel, or a click on a part's dot. The town and any alert stay at the top.
 /// Its sky is colored for the weather, by day or by night, or for an alert: yellow, or red for a severe one.
 /// </summary>
 public sealed class WeatherCard : Grid
@@ -62,9 +60,20 @@ public sealed class WeatherCard : Grid
     private readonly TextBlock _alertText = new() { FontFamily = Ui, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White };
 
     // The first page: the conditions now
-    private readonly Image _icon = new() { Width = 48, Height = 48 };
+    private readonly Image _icon = new() { Width = 44, Height = 44 };
     private readonly TextBlock _temp, _sky;
-    private readonly Grid _facts = new() { Margin = new Thickness(1, 4, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+    // The moon tonight, on the right of them: its face and its phase's name, on two lines (sized to leave the facts under
+    // them their room)
+    private readonly Image _moon = new() { Width = 36, Height = 36, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _moonName, _moonFull;
+    private readonly StackPanel _moonPart = new() { VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent };
+    private const double MoonGap = 22;
+    // What's under the moon's name goes on beside the first facts, which are short: the wind, which can be long, has the
+    // whole width under them (or no room, with an alert showing)
+    private const double FactRow = 16;
+    private List<(string Label, string Value)> _factList = new();
+    private int _factsFit = -1;
+    private readonly Grid _facts = new() { Margin = new Thickness(1, 2, 0, 0), VerticalAlignment = VerticalAlignment.Top };
     // The facts take the room between the conditions and the days: the last that don't fit (with an alert showing) go
     private readonly Border _factsRoom = new() { ClipToBounds = true };
     private readonly DockPanel _nowPage = new();
@@ -83,7 +92,7 @@ public sealed class WeatherCard : Grid
     private readonly Border _wordsRoom = new() { Margin = new Thickness(0, 4, 0, 0) };
     private readonly DockPanel _periodPage = new();
 
-    private readonly Grid _pageArea = new() { Margin = new Thickness(0, 6, 0, 0), ClipToBounds = true };
+    private readonly Grid _pageArea = new() { Margin = new Thickness(0, 4, 0, 0), ClipToBounds = true };
     // The bottom: back, a dot for each part (the conditions now, then each part of the forecast) to go to it, on
     private readonly StackPanel _dots = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _back, _next;
@@ -91,7 +100,6 @@ public sealed class WeatherCard : Grid
     private readonly StackPanel _messagePanel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 16, 0), Visibility = Visibility.Collapsed };
     private readonly Image _messageIcon = new() { Width = 44, Height = 44, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock _message;
-    private readonly DispatcherTimer _timer = new();
     private WeatherReportService? _service;
     private WeatherAlertService? _alerts;
     private WeatherReport? _report;
@@ -105,8 +113,6 @@ public sealed class WeatherCard : Grid
     private int _at;
     private bool _hasNow;
     private Size _room;
-    // A dot was clicked: the pages stay put until the card's opened again
-    private bool _held;
 
     public WeatherCard()
     {
@@ -117,6 +123,13 @@ public sealed class WeatherCard : Grid
         _miniTemp = Inked(10.5, 1, FontWeights.SemiBold);
         _temp = Inked(38, 1, FontWeights.Light);
         _sky = Inked(13, 1, FontWeights.SemiBold);
+        _moonName = Inked(11.5, 0.92, FontWeights.SemiBold);
+        _moonName.TextAlignment = TextAlignment.Center;
+        _moonName.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        _moonFull = Inked(11, Soft, FontWeights.Normal);
+        _moonFull.TextAlignment = TextAlignment.Center;
+        _moonFull.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        RenderOptions.SetBitmapScalingMode(_moon, BitmapScalingMode.HighQuality);
         _periodTemp = Inked(13, 1, FontWeights.SemiBold);
         _words = Inked(WordsSize, 1, FontWeights.Normal);
         _words.TextWrapping = TextWrapping.Wrap;
@@ -142,21 +155,30 @@ public sealed class WeatherCard : Grid
         _alert.Child = _alertText;
         _alert.Visibility = Visibility.Collapsed;
 
-        // Now: the sky's icon, the temperature and the sky in words beside it, then what it feels like, the wind and humidity
-        var now = new Grid();
-        now.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // Now: the sky's icon and the temperature, over the sky in words, and the moon; then what it feels like, the wind
+        // and humidity. The conditions and the moon sit together in the middle, with a gap between them.
+        var now = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-3, 0, -3, 0) };
         now.ColumnDefinitions.Add(new ColumnDefinition());
-        var reading = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        now.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var reading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var figures = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         _temp.FontFamily = Light;
-        _temp.Margin = new Thickness(0, -8, 0, -4);
+        _temp.Margin = new Thickness(6, -8, 0, -4);
+        _icon.Margin = new Thickness(0, -2, 0, -2);
+        _sky.TextAlignment = TextAlignment.Center;
         _sky.TextWrapping = TextWrapping.Wrap;
         _sky.TextTrimming = TextTrimming.CharacterEllipsis;
         _sky.MaxHeight = 36;
-        reading.Children.Add(_temp);
+        figures.Children.Add(_icon);
+        figures.Children.Add(_temp);
+        reading.Children.Add(figures);
         reading.Children.Add(_sky);
-        Grid.SetColumn(reading, 1);
-        now.Children.Add(_icon);
         now.Children.Add(reading);
+        _moonPart.Children.Add(_moon);
+        _moonPart.Children.Add(_moonName);
+        _moonPart.Children.Add(_moonFull);
+        Grid.SetColumn(_moonPart, 1);
+        now.Children.Add(_moonPart);
         _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _facts.ColumnDefinitions.Add(new ColumnDefinition());
         _factsRoom.Child = _facts;
@@ -216,43 +238,30 @@ public sealed class WeatherCard : Grid
         _messagePanel.Children.Add(_message);
         Children.Add(_messagePanel);
 
-        _timer.Tick += (_, _) =>
-        {
-            // Held while the pointer is over it, to finish reading
-            if (IsMouseOver || (VisualTreeHelper.GetParent(this) as UIElement)?.IsMouseOver == true) return;
-            Turn(1);
-        };
         IsVisibleChanged += (_, _) => Attach(IsVisible);
         Unloaded += (_, _) => Attach(false);
         Paint();
     }
 
-    /// <summary>Goes forward a page (or back, for a negative step), and gives the page its full time.</summary>
+    /// <summary>Goes forward a page (or back, for a negative step).</summary>
     public void Step(int by)
     {
-        Turn(by);
-        Dwell();
+        if (_pages.Count < 2) return;
+        _at = ((_at + by) % _pages.Count + _pages.Count) % _pages.Count;
+        ShowPage(animate: true);
     }
 
     /// <summary>The wheel: down for the next page, up for the one before.</summary>
     public void Wheel(int delta) => Step(delta < 0 ? 1 : -1);
 
-    /// <summary>
-    /// Goes to a part's first page: 0 is the conditions now, then the forecast's parts in turn. The pages then stay
-    /// put until the card's opened again.
-    /// </summary>
+    /// <summary>Goes to a part's first page: 0 is the conditions now, then the forecast's parts in turn.</summary>
     public void GoToPart(int part)
     {
-        _held = true;
         int period = _hasNow ? part - 1 : part;
         int index = _pages.FindIndex(p => p.Period == period);
-        if (index < 0) return;
-        if (index != _at)
-        {
-            _at = index;
-            ShowPage(animate: true);
-        }
-        Dwell();
+        if (index < 0 || index == _at) return;
+        _at = index;
+        ShowPage(animate: true);
     }
 
     /// <summary>Shows a report (or, with none, the message), and an alert over it when there's one.</summary>
@@ -270,7 +279,6 @@ public sealed class WeatherCard : Grid
             _message.Text = message ?? "";
             _weather = (WeatherSky.Cloudy, false);
             Paint();
-            _timer.Stop();
             return;
         }
         _content.Visibility = Visibility.Visible;
@@ -290,8 +298,8 @@ public sealed class WeatherCard : Grid
             _temp.Text = now.Temperature is { } t ? $"{Math.Round(t)}°" : "—";
             _sky.Text = sky;
             if (now.FeelsLike is { } f && now.Temperature is { } t2 && Math.Abs(f - t2) >= 2) facts.Add(("Feels like", $"{Math.Round(f)}°"));
-            if (now.Wind != null) facts.Add(("Wind", now.Wind));
             if (now.Humidity is { } h) facts.Add(("Humidity", $"{Math.Round(h)}%"));
+            if (now.Wind != null) facts.Add((Wind, now.Wind));
         }
         else if (report.Periods.Count > 0)
         {
@@ -301,21 +309,64 @@ public sealed class WeatherCard : Grid
             _icon.Source = WeatherIcons.For(first.Kind, day);
             _temp.Text = first.Temperature is { } t ? $"{t}°" : "—";
             _sky.Text = first.Short;
-            if (first.Wind != null) facts.Add(("Wind", first.Wind));
+            if (first.Wind != null) facts.Add((Wind, first.Wind));
         }
         _miniIcon.Source = _icon.Source;
         _miniTemp.Text = _temp.Text;
-        Facts(facts);
+        Moon();
+        _factList = facts;
+        _factsFit = -1;
+        MoonRoom();
+        FitFacts(_factsRoom.ActualHeight);
         Outlook(report);
 
         Paginate();
         _at = Math.Max(0, _pages.FindIndex(p => p.Period == keep));
         Dots();
         Paint();
-        if (_service != null) Dwell();
+    }
+
+    /// <summary>The moon's phase today, by the date: its face, its name, how full it is and when it's next full (and in the tip, new).</summary>
+    private void Moon()
+    {
+        var now = DateTimeOffset.Now;
+        var phase = MoonPhase.At(now);
+        _moon.Source = MoonPicture.Draw(phase.Lit, phase.Waxing);
+        _moonName.Text = phase.Name.Replace(' ', '\n');
+        string lit = $"{phase.Name}, {phase.Percent}% full";
+        DateTimeOffset full = MoonPhase.NextFull(now), fresh = MoonPhase.NextNew(now);
+        _moonFull.Text = $"{phase.Percent}% full\nFull {full:MMM d}";
+        string fullOn = $"Full moon: {full:ddd, MMM d}", newOn = $"New moon: {fresh:ddd, MMM d}";
+        _moonPart.ToolTip = $"{lit}\n{(full < fresh ? fullOn : newOn)}\n{(full < fresh ? newOn : fullOn)}\nMoon picture: NASA";
+        AutomationProperties.SetName(_moon, $"Moon: {lit}");
     }
 
     private int Periods => Math.Min(MaxPeriods, _report?.Periods.Count ?? 0);
+
+    private const string Wind = "Wind";
+
+    // The moon's part reaches down beside the facts over the wind, and no further. An alert leaves less room: the moon goes
+    // up and its words are smaller, to stay clear of the days, with only the short facts beside them.
+    private void MoonRoom()
+    {
+        bool alert = _shownAlert != null;
+        int beside = _factList.TakeWhile(f => f.Label != Wind).Count();
+        _moonPart.Margin = alert ? new Thickness(MoonGap, 1, 0, -30)
+            : new Thickness(MoonGap, 4, 0, beside > 0 ? -beside * FactRow - 3 : 0);
+        _moon.Margin = new Thickness(0, 0, 0, alert ? 3 : 4);
+        (_moonName.FontSize, _moonName.LineHeight) = alert ? (10, 11) : (11.5, 12.5);
+        (_moonFull.FontSize, _moonFull.LineHeight) = alert ? (9.5, 11) : (11, 13);
+    }
+
+    // An alert came or went, over the same report
+    private void ShowAlert(WeatherAlert? alert)
+    {
+        _shownAlert = alert;
+        MoonRoom();
+        _factsFit = -1;
+        FitFacts(_factsRoom.ActualHeight);
+        Paint();
+    }
 
     private void Facts(List<(string Label, string Value)> facts)
     {
@@ -324,7 +375,7 @@ public sealed class WeatherCard : Grid
         _facts.RowDefinitions.Clear();
         for (int i = 0; i < facts.Count; i++)
         {
-            _facts.RowDefinitions.Add(new RowDefinition { Height = new GridLength(16) });
+            _facts.RowDefinitions.Add(new RowDefinition { Height = new GridLength(FactRow) });
             var label = Inked(11.5, Soft, FontWeights.Normal);
             label.Text = facts[i].Label;
             label.Margin = new Thickness(0, 0, 10, 0);
@@ -340,16 +391,21 @@ public sealed class WeatherCard : Grid
             _facts.Children.Add(value);
         }
         _facts.Visibility = facts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        FitFacts(_factsRoom.ActualHeight);
     }
 
-    // Only the facts that fit whole: the last go first
+    // Only the facts that fit whole: the humidity goes first (with an alert showing, the wind: it could run into the moon's
+    // words)
     private void FitFacts(double height)
     {
         if (height <= 0) return;
-        int fit = (int)Math.Floor((height - _facts.Margin.Top + 0.5) / 16);
-        foreach (UIElement child in _facts.Children)
-            child.Visibility = Grid.GetRow(child) < fit ? Visibility.Visible : Visibility.Hidden;
+        int fit = Math.Max(0, (int)Math.Floor((height - _facts.Margin.Top + 0.5) / FactRow));
+        if (fit == _factsFit) return;
+        _factsFit = fit;
+        var shown = _factList.ToList();
+        if (_shownAlert != null) shown.RemoveAll(f => f.Label == Wind);
+        else if (shown.Count > fit) shown.RemoveAll(f => f.Label == "Humidity");
+        Facts(shown.Take(fit).ToList());
+        Paint();
     }
 
     /// <summary>The next five days, by day and by night: each part's icon and temperature, under the day's name.</summary>
@@ -437,7 +493,7 @@ public sealed class WeatherCard : Grid
         Background = alert == null ? Sky(_weather.Kind, _weather.Day) : severe ? RedSky : YellowSky;
         _alert.Background = _palette.Strip ?? alert?.Brush;
         foreach (var text in _inked) text.Foreground = _palette.Ink;
-        _icon.Effect = _periodIcon.Effect = _miniIcon.Effect = _palette == OnYellow ? IconShadow : null;
+        _icon.Effect = _periodIcon.Effect = _miniIcon.Effect = _moon.Effect = _palette == OnYellow ? IconShadow : null;
         foreach (var icon in _dayIcons) icon.Effect = _icon.Effect;
         // The days' highs in the day's color, the nights' lows in the night's
         foreach (var (text, day) in _dayTemps) text.Foreground = day ? _palette.DayName : _palette.NightName;
@@ -523,13 +579,6 @@ public sealed class WeatherCard : Grid
         return shaped.Height <= _room.Height + 0.5;
     }
 
-    private void Turn(int by)
-    {
-        if (_pages.Count < 2) return;
-        _at = ((_at + by) % _pages.Count + _pages.Count) % _pages.Count;
-        ShowPage(animate: true);
-    }
-
     private void ShowPage(bool animate)
     {
         if (_report == null || _pages.Count == 0)
@@ -608,17 +657,6 @@ public sealed class WeatherCard : Grid
         return dot;
     }
 
-    /// <summary>The time on a page: longer for more words.</summary>
-    private void Dwell()
-    {
-        _timer.Stop();
-        if (_held || _service == null || _pages.Count < 2) return;
-        var page = _pages[Math.Clamp(_at, 0, _pages.Count - 1)];
-        double seconds = page.Period < 0 ? 8 : Math.Clamp(5 + page.Words.Length / 20.0, 8, 16);
-        _timer.Interval = TimeSpan.FromSeconds(seconds);
-        _timer.Start();
-    }
-
     private Button Arrow(string glyph, string name, int by)
     {
         // A faint backing of the ink's own color shows under the arrow when pointed at, on any sky
@@ -672,10 +710,10 @@ public sealed class WeatherCard : Grid
             _service.ReportChanged += OnReportChanged;
             _alerts.PropertyChanged += OnAlertsChanged;
             _service.Watch(this, true);
-            // Opened again: the pages move on by themselves, even after a dot held them
-            _held = false;
+            // Opened again: from the first page, the conditions now
+            _at = 0;
+            ShowPage(animate: false);
             Refresh();
-            Dwell();
         }
         else if (!on && _service != null)
         {
@@ -684,7 +722,6 @@ public sealed class WeatherCard : Grid
             _service.Watch(this, false);
             _service = null;
             _alerts = null;
-            _timer.Stop();
         }
     }
 
@@ -700,11 +737,7 @@ public sealed class WeatherCard : Grid
         // The same report again (an alert came or went): stay on the page being read
         if (ReferenceEquals(report, _report) && report != null)
         {
-            if (!ReferenceEquals(alert, _shownAlert))
-            {
-                _shownAlert = alert;
-                Paint();
-            }
+            if (!ReferenceEquals(alert, _shownAlert)) ShowAlert(alert);
             return;
         }
         Present(report, _service.Message, alert);

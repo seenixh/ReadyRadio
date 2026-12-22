@@ -6,8 +6,8 @@ namespace InternetRadio.Services;
 /// Keeps personal details out of the log. Every line is masked as it's written, and the whole log again when it's saved
 /// to send (so lines an older version wrote are masked too). Masked: the user's folder (C:\Users\name) and the user's
 /// name, this PC's name, email addresses, IP addresses (but 127.0.0.1, this PC itself), coordinates, and the area set for
-/// the weather and local stations (its town, ZIP or postal code and state). The stations played stay: most problems are
-/// about one of them.
+/// the weather and local stations (its town, ZIP or postal code and state) and the places near it. The stations played
+/// stay, as most problems are about one of them, but not the place a NOAA weather station is for: it's the listener's.
 /// </summary>
 public static class LogPrivacy
 {
@@ -28,18 +28,34 @@ public static class LogPrivacy
         @"[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}", Options | RegexOptions.Compiled);
 
     // Four numbers 0-255, but not a version number (1.7.0.0, Version=10.0.0.0) and not this PC itself (127.x.x.x)
+    // One at the end of a sentence counts ("connected from 192.168.1.13."), and so does one after ::ffff: (as .NET
+    // writes an IPv4 address it got over IPv6).
     private static readonly Regex Ipv4 = new(
-        @"(?<![\w.=-])(?<!version\s*)(?!127\.)(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w.])",
+        @"(?<![\w.=-])(?<!version\s*)(?!127\.)(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\w|\.\d)",
         Options | RegexOptions.Compiled);
 
     // An IPv6 address in brackets, as in an address: http://[2001:db8::1]:8000/
     private static readonly Regex Ipv6 = new(@"\[(?!::1\])[0-9A-F]*:[0-9A-F:]*:[0-9A-F:.%\w]*\]", Options | RegexOptions.Compiled);
+
+    // An IPv6 address without brackets, as Windows and .NET write them: fe80::1c2b:3a4d%12, 2001:db8::8a2e:370:7334
+    // (eight groups, or fewer around ::); not ::1 (this PC), and not a time (12:05:09) or C++'s name::name.
+    private static readonly Regex Ipv6Bare = new(
+        @"(?<![\w:.])(?!::1(?![\w:]))(?:(?:[0-9A-F]{1,4}:){7}[0-9A-F]{1,4}|(?:[0-9A-F]{1,4}:){0,6}[0-9A-F]{0,4}::(?:[0-9A-F]{1,4}:){0,6}[0-9A-F]{1,4})(?:%\w+)?(?![\w:]|\.\d)",
+        Options | RegexOptions.Compiled);
 
     // A latitude and longitude: "40.71, -74.01", or lat=40.71 and lon=-74.01 in an address
     private static readonly Regex Coordinates = new(
         @"(?<![\w.])-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+(?![\w.])", Options | RegexOptions.Compiled);
     private static readonly Regex CoordinateParameter = new(
         @"\b(?<name>lat|latitude|lon|lng|long|longitude)=-?\d+(?:\.\d+)?", Options | RegexOptions.Compiled);
+
+    // The states around the area, as versions before 1.9.0 wrote them
+    private static readonly Regex Neighbours = new(
+        @"(?<=\bLocal stations: )(?!a neighbouring\b).+?(?= has \d)|(?<=\bwith those listed in )[^\r\n]+", Options | RegexOptions.Compiled);
+
+    // The place a NOAA weather station is for, in its name and in its address
+    private static readonly Regex WeatherStation = new(
+        @"(?<=\bNOAA Weather Radio )(?!and\b)[^:()""\r\n]*[^:()""\r\n\s]|(?<=\bwxradio\.org/)[^\s()""'<>]+", Options | RegexOptions.Compiled);
 
     // Words too common to mask as a name: a user called "radio" mustn't turn the app's name into "Ready <user>"
     private static readonly HashSet<string> CommonWords = new(StringComparer.OrdinalIgnoreCase)
@@ -71,6 +87,9 @@ public static class LogPrivacy
             text = Coordinates.Replace(text, LocationMark);
             text = Ipv6.Replace(text, "[" + IpMark + "]");
             text = Ipv4.Replace(text, IpMark);
+            text = Ipv6Bare.Replace(text, IpMark);
+            text = Neighbours.Replace(text, AreaMark);
+            text = WeatherStation.Replace(text, AreaMark);
             if (UserName != null) text = UserName.Replace(text, UserMark);
             if (MachineName != null) text = MachineName.Replace(text, PcMark);
             foreach (var word in Area()) text = word.Replace(text, AreaMark);

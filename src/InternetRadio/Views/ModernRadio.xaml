@@ -253,9 +253,6 @@
             </Style.Triggers>
         </Style>
 
-        <!-- The like key's heart, drawn (the icon font's has a thin line that can't be made heavier) -->
-        <Geometry x:Key="HeartShape">M 8,14 C 6.2,12.7 1,9.3 1,5.1 C 1,2.8 2.7,1.2 4.8,1.2 C 6.2,1.2 7.3,2 8,3.1 C 8.7,2 9.8,1.2 11.2,1.2 C 13.3,1.2 15,2.8 15,5.1 C 15,9.3 9.8,12.7 8,14 Z</Geometry>
-
         <!-- POWER: a key like Options, joined to it, with the power symbol (drawn, so it stays smooth at any size), which
              lights in the accent color while the radio plays. It turns the radio on and off. -->
         <Style x:Key="PowerKey" TargetType="Button" BasedOn="{StaticResource PanelKey}">
@@ -527,7 +524,7 @@
             <!-- Its height, and the square picture's, follow the preset rows shown: see SizeScreen -->
             <Grid x:Name="RadioPart" Grid.Row="5" Margin="20" Height="224">
                 <!-- The bezel: a dark frame like the meters' windows -->
-                <Border CornerRadius="10" BorderBrush="#C8000000" BorderThickness="1">
+                <Border x:Name="ScreenBezel" CornerRadius="10" BorderBrush="#C8000000" BorderThickness="1">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                             <GradientStop Color="#FF2C2C30" Offset="0" />
@@ -671,7 +668,7 @@
                              from), with the preset buttons 1
                              to 6 joined under them, one under each, and a second row of them (7 to 12) under those when
                              it's on. A fader for the volume, centered on the keys and the preset rows, takes the rest of
-                             the row: scrolling over it turns the volume, and a click on its knob mutes the radio. -->
+                             the row: scrolling over it turns the volume. -->
                         <DockPanel Grid.Row="3" Margin="2,6,0,1">
                             <ContentControl DockPanel.Dock="Left" Style="{StaticResource KeyBar}" VerticalAlignment="Top">
                                 <StackPanel>
@@ -695,26 +692,15 @@
                                         </Button>
                                         <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Content="&#xE893;" Click="Next_Click"
                                                 ToolTip="Next station (→)" AutomationProperties.Name="Next station" />
-                                        <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Fav_Click"
-                                                Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)"
-                                                AutomationProperties.Name="Favorite" />
-                                        <!-- Like: a drawn heart with a heavier line than the icon font's, filled once the song is liked -->
-                                        <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
-                                                ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Like this song">
-                                            <Path Data="{StaticResource HeartShape}" Width="15" Height="13.4" Stretch="Uniform"
-                                                  StrokeThickness="2" StrokeLineJoin="Round"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
-                                                <Path.Style>
-                                                    <Style TargetType="Path">
-                                                        <Setter Property="Fill" Value="Transparent" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Liked.IsCurrentLiked}" Value="True">
-                                                                <Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Path.Style>
-                                            </Path>
+                                        <!-- The station and the song on the favorites: a radio and a microphone, greyed until they're on the list, then like the other keys' symbols -->
+                                        <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Fav_Click" ContextMenuOpening="Fav_RightClick"
+                                                ToolTip="{Binding IsFavorite, Converter={StaticResource StationListTip}}"
+                                                AutomationProperties.Name="{Binding IsFavorite, Converter={StaticResource StationListName}}">
+                                            <controls:FavoriteIcon Width="17" Height="17" IsAdded="{Binding IsFavorite, Mode=OneWay}" />
+                                        </Button>
+                                        <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Like_Click" ContextMenuOpening="Like_RightClick" IsEnabled="{Binding Liked.CanLikeCurrent}"
+                                                ToolTip="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}, ConverterParameter=Name}">
+                                            <controls:FavoriteIcon Width="17" Height="17" IsSong="True" IsAdded="{Binding Liked.IsCurrentLiked, Mode=OneWay}" />
                                         </Button>
                                         <Button x:Name="RandomKey" Style="{StaticResource IconKey}" Margin="1,0,0,0" Content="&#xE8B1;" Click="Random_Click"
                                                 ContextMenuOpening="Random_MenuOpening" ToolTip="{Binding RandomToolTip}"
@@ -745,9 +731,7 @@
                             <!-- Centered on the keys and the preset buttons together -->
                             <!-- It watches presses on the fader before the fader does, so a click that unmutes doesn't move it too -->
                             <DockPanel Margin="8,0,0,0" VerticalAlignment="Center" MouseWheel="Volume_MouseWheel" Background="Transparent"
-                                       PreviewMouseLeftButtonDown="Fader_PreviewMouseLeftButtonDown"
-                                       PreviewMouseLeftButtonUp="Fader_PreviewMouseLeftButtonUp"
-                                       LostMouseCapture="Fader_LostMouseCapture">
+                                       PreviewMouseLeftButtonDown="Fader_PreviewMouseLeftButtonDown">
                                 <Slider x:Name="VolumeFader" Style="{StaticResource Fader}" Minimum="0" Maximum="100"
                                         Value="{Binding Player.Volume}" VerticalAlignment="Center" ToolTip="{Binding VolumeToolTip}"
                                         AutomationProperties.Name="Volume" />
@@ -883,13 +867,16 @@
                             <Grid x:Name="FillKeys" Grid.Row="2" VerticalAlignment="Bottom" Margin="8,0,8,44" Visibility="Collapsed">
                                 <!-- Favorite and like, on the left -->
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
-                                    <Button Style="{StaticResource GlassSmall}" Click="Fav_Click"
-                                            Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)"
-                                            AutomationProperties.Name="Favorite" />
-                                    <Button Style="{StaticResource GlassSmall}" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
-                                            Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
-                                            ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True"
-                                            AutomationProperties.Name="Like this song" />
+                                    <Button Style="{StaticResource GlassSmall}" Click="Fav_Click" ContextMenuOpening="Fav_RightClick"
+                                            ToolTip="{Binding IsFavorite, Converter={StaticResource StationListTip}}"
+                                            AutomationProperties.Name="{Binding IsFavorite, Converter={StaticResource StationListName}}">
+                                        <controls:FavoriteIcon Width="18" Height="18" IsAdded="{Binding IsFavorite, Mode=OneWay}" />
+                                    </Button>
+                                    <Button Style="{StaticResource GlassSmall}" Click="Like_Click" ContextMenuOpening="Like_RightClick" IsEnabled="{Binding Liked.CanLikeCurrent}"
+                                            ToolTip="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}}" ToolTipService.ShowOnDisabled="True"
+                                            AutomationProperties.Name="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}, ConverterParameter=Name}">
+                                        <controls:FavoriteIcon Width="18" Height="18" IsSong="True" IsAdded="{Binding Liked.IsCurrentLiked, Mode=OneWay}" />
+                                    </Button>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                     <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[0]}" Click="Preset_Click" />
@@ -1050,13 +1037,16 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
-                                    <Button Style="{StaticResource GlassSmall}" Click="Fav_Click"
-                                            Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)"
-                                            AutomationProperties.Name="Favorite" />
-                                    <Button Style="{StaticResource GlassSmall}" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
-                                            Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
-                                            ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True"
-                                            AutomationProperties.Name="Like this song" />
+                                    <Button Style="{StaticResource GlassSmall}" Click="Fav_Click" ContextMenuOpening="Fav_RightClick"
+                                            ToolTip="{Binding IsFavorite, Converter={StaticResource StationListTip}}"
+                                            AutomationProperties.Name="{Binding IsFavorite, Converter={StaticResource StationListName}}">
+                                        <controls:FavoriteIcon Width="18" Height="18" IsAdded="{Binding IsFavorite, Mode=OneWay}" />
+                                    </Button>
+                                    <Button Style="{StaticResource GlassSmall}" Click="Like_Click" ContextMenuOpening="Like_RightClick" IsEnabled="{Binding Liked.CanLikeCurrent}"
+                                            ToolTip="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}}" ToolTipService.ShowOnDisabled="True"
+                                            AutomationProperties.Name="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}, ConverterParameter=Name}">
+                                        <controls:FavoriteIcon Width="18" Height="18" IsSong="True" IsAdded="{Binding Liked.IsCurrentLiked, Mode=OneWay}" />
+                                    </Button>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom">
                                     <StackPanel Orientation="Horizontal">

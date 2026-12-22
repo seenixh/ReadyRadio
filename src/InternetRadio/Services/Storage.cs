@@ -1,6 +1,4 @@
 using System.IO;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Windows.Threading;
 using InternetRadio.Models;
 
@@ -90,53 +88,16 @@ public static class Log
     }
 }
 
-public static class JsonStore
-{
-    public static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        NumberHandling = JsonNumberHandling.AllowReadingFromString,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
-    private static readonly JsonSerializerOptions IndentedOptions = new(Options) { WriteIndented = true };
-
-    public static T? Load<T>(string path) where T : class
-    {
-        try
-        {
-            if (!File.Exists(path)) return null;
-            using var stream = File.OpenRead(path);
-            return JsonSerializer.Deserialize<T>(stream, Options);
-        }
-        catch (Exception ex)
-        {
-            Log.Error($"Could not read {path}", ex);
-            try { File.Copy(path, $"{path}.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}", true); } catch { }
-            return null;
-        }
-    }
-
-    /// <summary>Writes to a temp file first, then swaps it in, so a crash never leaves a half-written file.</summary>
-    public static void Save<T>(string path, T data, bool indented = false)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        using (var stream = File.Create(tmp))
-            JsonSerializer.Serialize(stream, data, indented ? IndentedOptions : Options);
-        File.Move(tmp, path, true);
-    }
-}
-
 public sealed class SettingsService
 {
     private readonly DispatcherTimer _timer;
+    private readonly object _ioLock = new();
+    private int _saves, _written;
 
     public SettingsService()
     {
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
-        _timer.Tick += (_, _) => SaveNow();
+        _timer.Tick += (_, _) => SaveInBackground();
     }
 
     public AppSettings Current { get; private set; } = new();
@@ -147,7 +108,7 @@ public sealed class SettingsService
     public void Load()
     {
         var loaded = JsonStore.Load<AppSettings>(AppPaths.SettingsFile);
-        IsFirstRun = loaded == null && !File.Exists(AppPaths.SettingsFile);
+        IsFirstRun = loaded == null && !File.Exists(AppPaths.SettingsFile) && JsonStore.Problems.Count == 0;
         Current = loaded ?? new AppSettings();
         Current.Alarm ??= new AlarmSettings();
         Current.Alarm.Days ??= new List<DayOfWeek>();
@@ -173,10 +134,41 @@ public sealed class SettingsService
         _timer.Start();
     }
 
+    // Settings change while the radio plays (its volume, for one), so waiting for the disk is left to another thread
+    private void SaveInBackground()
+    {
+        _timer.Stop();
+        byte[] data;
+        try { data = JsonStore.ToBytes(Current, indented: true); }
+        catch (Exception ex)
+        {
+            Log.Error("Saving settings failed", ex);
+            return;
+        }
+        int number = ++_saves;
+        Task.Run(() => Write(data, number));
+    }
+
+    /// <summary>Synchronous save, used on exit.</summary>
     public void SaveNow()
     {
         _timer.Stop();
-        try { JsonStore.Save(AppPaths.SettingsFile, Current, indented: true); }
+        try { Write(JsonStore.ToBytes(Current, indented: true), ++_saves); }
         catch (Exception ex) { Log.Error("Saving settings failed", ex); }
+    }
+
+    private void Write(byte[] data, int number)
+    {
+        lock (_ioLock)
+        {
+            // A later save got here first
+            if (number < _written) return;
+            try
+            {
+                JsonStore.SaveBytes(AppPaths.SettingsFile, data);
+                _written = number;
+            }
+            catch (Exception ex) { Log.Error("Saving settings failed", ex); }
+        }
     }
 }

@@ -348,7 +348,7 @@ public sealed class LocalStationsService : ObservableObject
             if (placed.Count == 0) continue;
             int within = placed.Count(r => DistanceTo(r.GeoLat, r.GeoLong) <= Radius);
             double share = within / (double)placed.Count;
-            Log.Info(FormattableString.Invariant($"Local stations: {state} has {within} of {placed.Count} placed stations within the distance ({share:P0})"));
+            Log.Info(FormattableString.Invariant($"Local stations: a neighbouring area has {within} of {placed.Count} placed stations within the distance ({share:P0})"));
             if (share >= NeighbourShare) near.Add(state);
         }
         return near;
@@ -424,7 +424,7 @@ public sealed class LocalStationsService : ObservableObject
             _searchedArea = area;
             SaveCache();
             Log.Info($"Local station search found {found.Count} stations" +
-                     (nearStates.Count > 0 ? ", with those listed in " + JoinWords(nearStates.ToList()) : ""));
+                     (nearStates.Count > 0 ? $", with those of {nearStates.Count} neighbouring area{(nearStates.Count == 1 ? "" : "s")}" : ""));
         }
         catch (Exception ex)
         {

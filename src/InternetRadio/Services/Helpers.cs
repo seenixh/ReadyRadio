@@ -80,6 +80,17 @@ public static class Shell
         catch (Exception ex) { App.ReportError("Couldn't open " + target, ex); }
     }
 
+    /// <summary>
+    /// Opens a station's website. The address comes from a public directory anyone can add to, so it has to be a web
+    /// address: anything else (a file, a program, a network folder) isn't opened.
+    /// </summary>
+    public static void OpenWebsite(string? address)
+    {
+        if (WebAddress.In(address) is not { } web) return;
+        try { Process.Start(new ProcessStartInfo(web) { UseShellExecute = true }); }
+        catch (Exception ex) { App.ReportError("Couldn't open " + web, ex); }
+    }
+
     /// <summary>Opens Windows Settings at its graphics page, where a PC with two graphics cards picks one for each app.</summary>
     public static void OpenGraphicsSettings()
     {

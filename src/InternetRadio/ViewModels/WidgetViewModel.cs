@@ -43,6 +43,9 @@ public sealed class PresetKey : ObservableObject
 /// <summary>A brief note over a preset button: what just went on it, or how to put a station on it.</summary>
 public sealed record PresetNote(int Number, string Title, string Text);
 
+/// <summary>A station or a song went on the favorites, or came off them, with its button on the radio.</summary>
+public sealed record FavoriteNote(bool IsStation, bool Added, string Name);
+
 /// <summary>A country in the random key's window: how many of the stations it picks from are from it, and whether it's ticked.</summary>
 public sealed class RandomCountry : ObservableObject
 {
@@ -98,6 +101,14 @@ public sealed class WidgetViewModel : ObservableObject
     private bool _isTuning;
     private double _tuningAngle;
 
+    // The station being tuned to, and the list it's in: the band, or what the station playing was picked from
+    private Station? _tuningTo;
+    private IReadOnlyList<Station>? _tuningIn;
+
+    // What was being stepped through when the band changed (or an older copy of the band): next and previous go through
+    // the band instead
+    private IReadOnlyList<Station>? _leftQueue;
+
     // WX plays the local weather on top of the band, which stays as it was: the dial keeps its stations, and its needle
     // stays on the station from before. What WX (or BAND) goes back to: the station that was playing (null when the
     // radio was off), the one the radio showed, and what next and previous stepped through.
@@ -105,8 +116,7 @@ public sealed class WidgetViewModel : ObservableObject
     private Station? _returnStation, _returnShown;
     private IReadOnlyList<Station>? _returnQueue;
 
-    // Tuned to the weather band itself, with BAND: the band and station WX goes back to. Unknown after the app starts
-    // on the weather band.
+    // Tuned to the weather band itself, with BAND: the band and station WX goes back to
     private string? _returnBand;
     private Station? _bandReturnStation;
 
@@ -191,9 +201,11 @@ public sealed class WidgetViewModel : ObservableObject
             _returnBand = value.Id == "wx" ? _band.Id : null;
             _bandReturnStation = value.Id == "wx" && Player.IsActive ? Player.CurrentStation : null;
             _interrupted = false;
+            CancelTuning();
+            _leftQueue = Player.Queue;
             Set(ref _band, value);
             _app.Settings.Current.WidgetBand = value.Id;
-            _app.Settings.Save();
+            KeepWeather();
             RebuildStations();
             if (value.Id == "wx") _ = _app.Weather.EnsureFreshAsync();
             if (value.Id == LocalBand) _ = _app.Local.EnsureFreshAsync();
@@ -215,9 +227,7 @@ public sealed class WidgetViewModel : ObservableObject
     public double VolumeAngle => -135 + 2.7 * Player.Volume;
     public double TuningAngle => _tuningAngle;
 
-    public Station? DisplayStation => _isTuning && _tunedIndex >= 0 && _tunedIndex < _stations.Count
-        ? _stations[_tunedIndex]
-        : Player.CurrentStation;
+    public Station? DisplayStation => _isTuning && _tuningTo != null ? _tuningTo : Player.CurrentStation;
 
     public string DisplayName
     {
@@ -298,8 +308,32 @@ public sealed class WidgetViewModel : ObservableObject
     /// <summary>The song ratings, for the stars on the radio.</summary>
     public SongRatingsService Ratings => _app.Ratings;
 
+    /// <summary>A card to show over the radio: its station or song button was pressed.</summary>
+    public event EventHandler<FavoriteNote>? FavoriteNoted;
+
     /// <summary>Likes the song that's playing, or unlikes it.</summary>
-    public void ToggleLike() => _app.Liked.ToggleCurrent();
+    public void ToggleLike()
+    {
+        if (!_app.Liked.CanLikeCurrent) return;
+        string line = Player.NowPlaying!;
+        var before = _app.Liked.Find(line);
+        bool added = _app.Liked.ToggleCurrent();
+        var song = before ?? _app.Liked.Find(line);
+        FavoriteNoted?.Invoke(this, new FavoriteNote(false, added, string.IsNullOrWhiteSpace(song?.Title) ? line.Trim() : song.Title));
+    }
+
+    /// <summary>Puts the song that's playing on the liked songs, if it isn't one of them.</summary>
+    public void AddLike()
+    {
+        if (_app.Liked.CurrentOnList == false) ToggleLike();
+    }
+
+    /// <summary>Takes the song that's playing off the liked songs, if it's one of them.</summary>
+    public void RemoveLike()
+    {
+        if (_app.Liked.CurrentOnList == true) ToggleLike();
+    }
+
     public Services.Visualizer.VisualizerService Visualizer => _app.Visualizer;
 
     /// <summary>A song is playing and we know its title.</summary>
@@ -371,9 +405,16 @@ public sealed class WidgetViewModel : ObservableObject
 
     public void Power()
     {
-        if (Player.IsActive)
+        // Pressed while it tunes, the radio is on: it turns off, and the station it was tuning to doesn't come on
+        bool tuning = CancelTuning();
+        if (Player.IsActive || tuning)
         {
-            Player.Stop();
+            if (Player.IsActive) Player.Stop();
+            if (tuning)
+            {
+                SyncIndex();
+                RaiseAll();
+            }
             return;
         }
         if (Player.CurrentStation != null)
@@ -395,14 +436,39 @@ public sealed class WidgetViewModel : ObservableObject
         Player.Play(station, _stations);
     }
 
-    /// <summary>Move the needle by a number of stations; playback follows when the knob stops.</summary>
+    /// <summary>
+    /// Move the needle by a number of stations; playback follows when the knob stops. A station that was picked from
+    /// somewhere else than the band (a dot on the map, a search) goes on through the stations it was picked from.
+    /// </summary>
     public void Step(int delta, bool spinKnob = true)
     {
-        if (_stations.Count == 0) return;
-        int start = _tunedIndex < 0 ? (delta > 0 ? -1 : _stations.Count) : _tunedIndex;
-        int next = ((start + delta) % _stations.Count + _stations.Count) % _stations.Count;
+        var (list, at) = StepsThrough();
+        if (list.Count == 0) return;
+        int start = at < 0 ? (delta > 0 ? -1 : list.Count) : at;
+        int next = ((start + delta) % list.Count + list.Count) % list.Count;
         if (spinKnob) _tuningAngle += 24 * Math.Sign(delta);
-        BeginTuning(next);
+        BeginTuning(list[next], list);
+    }
+
+    /// <summary>The stations next and previous go through, and where in them the radio is now (-1: nowhere).</summary>
+    private (IReadOnlyList<Station> List, int At) StepsThrough()
+    {
+        if (_isTuning && _tuningTo != null && _tuningIn != null) return (_tuningIn, IndexOf(_tuningIn, _tuningTo));
+        // (while the weather plays over the band: the station from before it)
+        var now = _weather ? _returnShown : Player.CurrentStation;
+        var queue = _weather ? _returnQueue : Player.Queue;
+        if (now != null && queue is { Count: > 1 } && !ReferenceEquals(queue, _stations) && !ReferenceEquals(queue, _leftQueue)
+            && IndexOf(queue, now) is >= 0 and var at
+            && (_tunedIndex < 0 || queue.Any(s => !_app.Library.IsInLibrary(s) && IndexOf(_stations, s) < 0)))
+            return (queue, at);
+        return (_stations, _tunedIndex);
+    }
+
+    private static int IndexOf(IReadOnlyList<Station> list, Station station)
+    {
+        for (int i = 0; i < list.Count; i++)
+            if (ReferenceEquals(list[i], station) || list[i].Id == station.Id) return i;
+        return -1;
     }
 
     public void TuneTo(double fraction)
@@ -410,7 +476,7 @@ public sealed class WidgetViewModel : ObservableObject
         if (_stations.Count == 0) return;
         int target = IndexAt(fraction);
         _tuningAngle += (target - Math.Max(0, _tunedIndex)) * 8;
-        BeginTuning(target);
+        BeginTuning(_stations[target], _stations);
     }
 
     public void TurnTuningKnob(double degrees)
@@ -432,6 +498,12 @@ public sealed class WidgetViewModel : ObservableObject
         _app.Alerts.MarkSeen();
         if (IsWeatherOn && newAlert && !_interrupted)
         {
+            // Another station was being tuned to: it doesn't take the weather's place
+            if (CancelTuning())
+            {
+                SyncIndex();
+                RaiseAll();
+            }
             if (Player.IsActive) return;
             if (_weather) PlayWeatherStation();
             else if (_stations.Count > 0) Player.Play(_stations[0], _stations);
@@ -450,6 +522,11 @@ public sealed class WidgetViewModel : ObservableObject
     {
         if (IsWeatherOn)
         {
+            if (CancelTuning())
+            {
+                SyncIndex();
+                RaiseAll();
+            }
             if (Player.IsActive && IsWeatherStation(Player.CurrentStation)) return;
             if (_weather) PlayWeatherStation();
             else if (_stations.Count > 0) Player.Play(_stations[0], _stations);
@@ -457,6 +534,7 @@ public sealed class WidgetViewModel : ObservableObject
         }
         StartWeather();
         _interrupted = _weather;
+        KeepWeather();
     }
 
     /// <summary>
@@ -466,6 +544,7 @@ public sealed class WidgetViewModel : ObservableObject
     public bool ReturnFromWeather()
     {
         if (!_weather) return false;
+        CancelTuning();
         var station = _returnStation;
         var shown = _returnShown;
         var queue = _returnQueue;
@@ -484,11 +563,15 @@ public sealed class WidgetViewModel : ObservableObject
     /// <summary>Puts the weather on over the band, remembering what to go back to.</summary>
     private void StartWeather()
     {
-        _returnStation = Player.IsActive ? Player.CurrentStation : null;
-        _returnShown = Player.CurrentStation;
-        _returnQueue = Player.Queue;
+        // Pressed while it tunes, the station being tuned to is the one to go back to
+        var (tuned, among) = _isTuning ? (_tuningTo, _tuningIn) : (null, null);
+        CancelTuning();
+        _returnStation = tuned ?? (Player.IsActive ? Player.CurrentStation : null);
+        _returnShown = tuned ?? Player.CurrentStation;
+        _returnQueue = tuned != null ? among : Player.Queue;
         _weather = true;
         _interrupted = false;
+        KeepWeather();
         // None known yet: search for them, then play
         if (PlayWeatherStation()) _ = _app.Weather.EnsureFreshAsync();
         else _ = FindWeatherThenPlayAsync();
@@ -512,6 +595,64 @@ public sealed class WidgetViewModel : ObservableObject
         _interrupted = false;
         _returnStation = _returnShown = null;
         _returnQueue = null;
+        KeepWeather();
+    }
+
+    /// <summary>Keeps in the settings whether the weather is on and what WX goes back to, for after a restart.</summary>
+    private void KeepWeather()
+    {
+        _app.Settings.Current.WeatherReturn =
+            _weather ? new WeatherReturn { StationId = _returnStation?.Id, ShownId = _returnShown?.Id, Interrupted = _interrupted }
+            : IsWeatherBand ? new WeatherReturn { Band = _returnBand, StationId = _bandReturnStation?.Id }
+            : null;
+        _app.Settings.Save();
+    }
+
+    /// <summary>
+    /// The app started again after closing with the weather on: puts it back on, so WX is lit and goes back to what was
+    /// playing before it. With <paramref name="play"/> the weather plays; otherwise the radio stays off, showing its
+    /// weather station. False when there's no weather to put back on.
+    /// </summary>
+    public bool ComeBackToWeather(bool play)
+    {
+        var last = _app.Weather.Find(_app.Settings.Current.LastStationId ?? "");
+        var kept = _app.Settings.Current.WeatherReturn;
+        // A weather station about to play with no word of WX (1.8.0 and earlier didn't keep it, or it was played from
+        // Local weather): WX is lit all the same, and goes back to the band's first station. One in the library is on
+        // the dial like any other.
+        if (kept == null && play && !IsWeatherBand && last != null && !_app.Library.IsInLibrary(last))
+            kept = new WeatherReturn { StationId = "" };
+        if (_weather || kept == null) return false;
+        // The station from before; if it's gone since, the band's first one
+        var before = kept.StationId == null ? null : Player.Lookup(kept.StationId) ?? _stations.FirstOrDefault();
+        if (IsWeatherBand)
+        {
+            _returnBand = kept.Band;
+            _bandReturnStation = before;
+            if (!play || last == null) return false;
+            Player.Play(last, _stations);
+            return true;
+        }
+
+        var stations = _app.Weather.BandStations;
+        var station = last ?? stations.FirstOrDefault();
+        if (station == null && !play)
+        {
+            ForgetWeather();
+            return false;
+        }
+        _returnStation = before;
+        _returnShown = before ?? Player.Lookup(kept.ShownId);
+        _returnQueue = _returnShown?.Track != null ? _app.Music.Tracks.Select(t => t.Station).ToList() : _stations;
+        _weather = true;
+        _interrupted = kept.Interrupted;
+        KeepWeather();
+        if (station == null) _ = FindWeatherThenPlayAsync();
+        else if (play) Player.Play(station, stations);
+        else Player.Restore(station, stations);
+        SyncIndex();
+        RaiseAll();
+        return true;
     }
 
     /// <summary>WX on the weather band itself: back to the band before it, and the station that was playing then.</summary>
@@ -538,6 +679,7 @@ public sealed class WidgetViewModel : ObservableObject
 
     public void ToggleFavorite()
     {
+        SettleTuning();
         var s = Player.CurrentStation;
         if (s == null || s.IsLocal) return;
         if (!_app.Library.IsInLibrary(s))
@@ -551,9 +693,29 @@ public sealed class WidgetViewModel : ObservableObject
             s.IsFavorite = !s.IsFavorite;
         }
         OnPropertyChanged(nameof(IsFavorite));
+        FavoriteNoted?.Invoke(this, new FavoriteNote(true, IsFavorite, s.Name));
     }
 
-    public void ChangeVolume(int delta) => Player.Volume += delta;
+    /// <summary>Puts the station that's playing on the favorites, if it isn't one of them.</summary>
+    public void AddFavorite()
+    {
+        SettleTuning();
+        if (!IsFavorite) ToggleFavorite();
+    }
+
+    /// <summary>Takes the station that's playing off the favorites, if it's one of them.</summary>
+    public void RemoveFavorite()
+    {
+        SettleTuning();
+        if (IsFavorite) ToggleFavorite();
+    }
+
+    public void ChangeVolume(int delta)
+    {
+        Player.Volume += delta;
+        // Turning it up unmutes, also when it's all the way up already
+        if (delta > 0) Player.IsMuted = false;
+    }
 
     /// <summary>A note to show briefly over a preset button.</summary>
     public event EventHandler<PresetNote>? PresetNoted;
@@ -573,12 +735,7 @@ public sealed class WidgetViewModel : ObservableObject
                 "Hold it to put the station playing on it, or right-click it to choose one of your favorites for it.");
             return;
         }
-        bool wasTuning = _isTuning;
-        if (wasTuning)
-        {
-            _tuneDelay.Stop();
-            _isTuning = false;
-        }
+        bool wasTuning = CancelTuning();
         if (!ReferenceEquals(station, Player.CurrentStation) || !Player.IsActive)
         {
             var queue = _stations.Contains(station)
@@ -779,12 +936,7 @@ public sealed class WidgetViewModel : ObservableObject
             _randomPlayed.Add(pick.Key);
             var station = pick.Make();
 
-            bool wasTuning = _isTuning;
-            if (wasTuning)
-            {
-                _tuneDelay.Stop();
-                _isTuning = false;
-            }
+            bool wasTuning = CancelTuning();
             var queue = _stations.Contains(station)
                 ? _stations
                 : _app.Library.Stations.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -895,8 +1047,8 @@ public sealed class WidgetViewModel : ObservableObject
         }
     }
 
-    /// <summary>The volume fader's tooltip: a click on its knob mutes the radio, and while it's muted, a click unmutes it.</summary>
-    public string VolumeToolTip => Player.IsMuted ? "Click to unmute" : "Volume\nClick the knob to mute";
+    /// <summary>The volume fader's tooltip: a double-click mutes the radio, and while it's muted, a click unmutes it.</summary>
+    public string VolumeToolTip => Player.IsMuted ? "Click to unmute" : "Volume\nDouble click to mute";
 
     private void UpdatePresets()
     {
@@ -977,9 +1129,11 @@ public sealed class WidgetViewModel : ObservableObject
     private int IndexAt(double fraction) =>
         _stations.Count <= 1 ? 0 : (int)Math.Round(Math.Clamp(fraction, 0, 1) * (_stations.Count - 1));
 
-    private void BeginTuning(int index)
+    private void BeginTuning(Station station, IReadOnlyList<Station> list)
     {
-        _tunedIndex = index;
+        _tuningTo = station;
+        _tuningIn = list;
+        _tunedIndex = IndexOf(_stations, station);
         _isTuning = true;
         if (_app.Settings.Current.TuningStatic) TuningNoise.Play(Player.IsMuted ? 0 : Player.Volume);
         _tuneDelay.Stop();
@@ -989,14 +1143,33 @@ public sealed class WidgetViewModel : ObservableObject
 
     private void CommitTuning()
     {
-        _isTuning = false;
-        if (_tunedIndex >= 0 && _tunedIndex < _stations.Count)
-        {
-            var station = _stations[_tunedIndex];
-            if (!ReferenceEquals(station, Player.CurrentStation) || !Player.IsActive)
-                Player.Play(station, _stations);
-        }
+        var (station, list) = (_tuningTo, _tuningIn);
+        CancelTuning();
+        if (station != null && (!ReferenceEquals(station, Player.CurrentStation) || !Player.IsActive))
+            Player.Play(station, list);
         RaiseAll();
+    }
+
+    /// <summary>
+    /// The station being tuned to won't come on after all: another control was pressed first. False when the radio
+    /// wasn't tuning. The needle and the screen are the caller's to put right.
+    /// </summary>
+    private bool CancelTuning()
+    {
+        if (!_isTuning) return false;
+        _tuneDelay.Stop();
+        _isTuning = false;
+        _tuningTo = null;
+        _tuningIn = null;
+        return true;
+    }
+
+    /// <summary>The station being tuned to comes on now: what was pressed is meant for it, as it's the one on the screen.</summary>
+    private void SettleTuning()
+    {
+        if (!_isTuning) return;
+        _tuneDelay.Stop();
+        CommitTuning();
     }
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
@@ -1089,9 +1262,12 @@ public sealed class WidgetViewModel : ObservableObject
             MusicBand => _app.Music.Tracks.Select(t => t.Station),
             _ => lib.Lists.FirstOrDefault(l => l.Id == _band.Id) is { } list ? lib.GetListStations(list) : Enumerable.Empty<Station>(),
         };
+        var before = _stations;
         _stations = source.ToList();
+        if (ReferenceEquals(Player.Queue, before)) _leftQueue = before;
+        if (ReferenceEquals(_tuningIn, before)) _tuningIn = _stations;
         if (!_isTuning) SyncIndex();
-        else if (_tunedIndex >= _stations.Count) _tunedIndex = _stations.Count - 1;
+        else if (_tuningTo != null) _tunedIndex = IndexOf(_stations, _tuningTo);
         OnPropertyChanged(nameof(Stations));
         OnPropertyChanged(nameof(StationCount));
         RaiseAll();

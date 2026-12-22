@@ -59,6 +59,7 @@ public partial class App : Application
     public RecordingScheduler Scheduler { get; private set; } = null!;
     public StationMapService StationMap { get; private set; } = null!;
     public MapMarksService MapMarks { get; private set; } = null!;
+    public MapLanguagesService MapLanguages { get; private set; } = null!;
     public StationSongProbe SongProbe { get; private set; } = null!;
     public VisualizerService Visualizer { get; private set; } = null!;
     public TrayService? Tray { get; private set; }
@@ -208,6 +209,7 @@ public partial class App : Application
         if (_fillMapOnFirstRun) _ = FillMapAsync();
         MapMarks = new MapMarksService(Settings);
         MapMarks.Load();
+        MapLanguages = new MapLanguagesService(Settings);
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;
@@ -237,7 +239,12 @@ public partial class App : Application
         Recorder.Finished += (_, result) =>
         {
             if (result.Error != null) Tray?.Notify("Recording stopped", result.Error);
-            else if (result.File != null) Tray?.Notify("Recording saved", Path.GetFileName(result.File));
+            else if (result.File != null) Tray?.Notify("Recording saved", Path.GetFileName(result.File) + (Recorder.Gaps switch
+            {
+                0 => "",
+                1 => "\nThe station dropped once, so a little is missing.",
+                var times => $"\nThe station dropped {times} times, so a little is missing.",
+            }));
         };
         Alerts.Arrived += (_, arrived) =>
         {
@@ -305,10 +312,12 @@ public partial class App : Application
         bool resume = Settings.Current.ResumeOnStartup || e.Args.Contains("--resume", StringComparer.OrdinalIgnoreCase);
         if (Settings.IsFirstRun && !AppPaths.IsTestCopy) // (a test copy stays quiet)
             PlayWelcomeStation();
-        else if (resume && Library.Get(Settings.Current.LastStationId) is { } lastStation)
-            Player.Play(lastStation);
+        else if ((resume || Settings.Current.WeatherReturn != null) && Radio.ComeBackToWeather(resume))
+            Log.Info($"The local weather was on when the app closed: it's back on, {(resume ? "playing" : "with the radio off")}");
         else if (resume && Music.FindStation(Settings.Current.LastStationId ?? "") is { } song)
             Player.Play(song, Music.Tracks.Select(t => t.Station).ToList());
+        else if (resume && Player.Lookup(Settings.Current.LastStationId) is { } lastStation)
+            Player.Play(lastStation, patient: true);
 
         // Look for songs added to (or changed in) the music folders since last time, once the app has settled
         if (Music.Folders.Count > 0 || Music.Files.Count > 0)
@@ -320,12 +329,42 @@ public partial class App : Application
         // The local stations fill themselves in: look again when the list is a few days old
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Local.EnsureFreshAsync());
 
+        TellOfUnreadFiles();
+
         _started = true;
         Log.Info($"Started: Ready Radio {UpdateService.CurrentText} on {LogReport.WindowsText}");
 
         // Updates: checked about once a day; one that may go in by itself goes in at a quiet moment or on Exit
         StartUpdates();
         _comeBackQuietly = _comeBackMinimized = false;
+    }
+
+    /// <summary>
+    /// Says which of the app's files couldn't be read as it started, and that they were kept. Those it only fills in by
+    /// itself (the weather and local stations it found) aren't worth a word.
+    /// </summary>
+    private void TellOfUnreadFiles()
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [AppPaths.LibraryFile] = "your stations", [AppPaths.SettingsFile] = "your settings", [AppPaths.LikedFile] = "your liked songs",
+            [AppPaths.RatingsFile] = "your song ratings", [AppPaths.StationRatingsFile] = "your station ratings",
+            [MusicLibraryService.DataFile] = "your My music list",
+        };
+        var lost = JsonStore.Problems.Where(p => names.ContainsKey(p.Path)).ToList();
+        if (lost.Count == 0) return;
+        string List(IEnumerable<string> what) => string.Join(", ", what);
+        var restored = lost.Where(p => p.FromBackup).Select(p => names[p.Path]).ToList();
+        var gone = lost.Where(p => !p.FromBackup).Select(p => names[p.Path]).ToList();
+        var text = new List<string>();
+        if (restored.Count > 0) text.Add($"The file with {List(restored)} was damaged, so the backup from the last time it was fine is in use. Changes made since then may be missing.");
+        if (gone.Count > 0) text.Add($"The file with {List(gone)} couldn't be read and there was no backup, so that starts out empty.");
+        text.Add("The files that couldn't be read were kept, next to the app's other files, with \"unreadable\" in their names.");
+        string message = "Some of your files couldn't be read\n\n" + string.Join("\n\n", text);
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (!_exiting) Dialogs.Message(Dialogs.Owner, AppName, message, Dialogs.WarningIcon, ["OK"]);
+        });
     }
 
     /// <summary>
@@ -781,6 +820,8 @@ public partial class App : Application
         // A downloaded update installs now, with no windows: not when Windows is signing out or shutting down (it would
         // be cut off), nor when the app is only restarting
         if (!_sessionEnding && !_restarting && !_updating) InstallAtExit();
+        // A start with no "Closed" before it: the app was cut off, by a crash or by Windows
+        if (Settings != null) Log.Info("Closed");
         _singleInstance?.Dispose();
         base.OnExit(e);
     }

@@ -12,7 +12,8 @@ namespace InternetRadio.Controls;
 /// The world map as a unit on the radio's panel, like the VU meters: the map in a dark window right across the unit.
 /// While the pointer is over it, a column of bold symbols fades in along its right edge (each named in a tooltip):
 /// + and − zoom in and out, the globe shows the whole world, the person and the dots show your stations or every
-/// station with a location (the one showing in the accent color), and the key opens the key beside the radio (in the
+/// station with a location (the one showing in the accent color), the letters limit the map to some languages (in the
+/// accent color while it is, with a note in the map's corner), and the key opens the key beside the radio (in the
 /// accent color while it's open). On the map itself, scroll to zoom, drag to move, hover over a dot to see what's on
 /// and click it to play. The visualizer can play over the map while the radio plays (the wave symbol turns it on and
 /// off), with the song's lyrics over it (the lines-and-note symbol, shown while it's on); both step aside while the
@@ -29,23 +30,25 @@ public sealed class MapDeck : FrameworkElement
     private const double Inset = 5;
     private const double KeyColumn = DeckWidth - Inset - 21; // the symbols' center line, inside the map's right edge
     private static Rect KeyRect(double centerY) => new(KeyColumn - 18, centerY - 14, 36, 28);
-    private static readonly Rect ZoomInKey = KeyRect(30);
-    private static readonly Rect ZoomOutKey = KeyRect(58);
-    private static readonly Rect WorldKey = KeyRect(92);
-    private static readonly Rect MineKey = KeyRect(126);
-    private static readonly Rect AllKey = KeyRect(154);
-    private static readonly Rect LegendKey = KeyRect(188);
-    private static readonly Rect VisualizerKey = KeyRect(226);
-    private static readonly Rect LyricsKey = KeyRect(254);
+    private static readonly Rect ZoomInKey = KeyRect(24);
+    private static readonly Rect ZoomOutKey = KeyRect(52);
+    private static readonly Rect WorldKey = KeyRect(83);
+    private static readonly Rect MineKey = KeyRect(114);
+    private static readonly Rect AllKey = KeyRect(142);
+    private static readonly Rect LanguageKey = KeyRect(170);
+    private static readonly Rect LegendKey = KeyRect(201);
+    private static readonly Rect VisualizerKey = KeyRect(234);
+    private static readonly Rect LyricsKey = KeyRect(262);
     /// <summary>How far the shade behind the symbols reaches in from the map's right edge.</summary>
     private const double ShadeWidth = 70;
 
-    private enum Key { None, ZoomIn, ZoomOut, World, Mine, All, Legend, Visualizer, Lyrics }
+    private enum Key { None, ZoomIn, ZoomOut, World, Mine, All, Language, Legend, Visualizer, Lyrics }
 
     private static readonly (Key Key, Rect Rect, string Name)[] Keys =
     {
         (Key.ZoomIn, ZoomInKey, "Zoom in"), (Key.ZoomOut, ZoomOutKey, "Zoom out"), (Key.World, WorldKey, "Show the whole world"),
-        (Key.Mine, MineKey, "Show your stations"), (Key.All, AllKey, "Show every station"), (Key.Legend, LegendKey, "Key"),
+        (Key.Mine, MineKey, "Show your stations"), (Key.All, AllKey, "Show every station"),
+        (Key.Language, LanguageKey, "Show only some languages"), (Key.Legend, LegendKey, "Key"),
         (Key.Visualizer, VisualizerKey, "Visualizer over the map, while the radio plays"),
         (Key.Lyrics, LyricsKey, "The song's lyrics over the visualizer"),
     };
@@ -65,7 +68,7 @@ public sealed class MapDeck : FrameworkElement
     private readonly DispatcherTimer _fade = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private string _plateKey = VuTheme.All[0].Key;
     private bool _showsAll = true;
-    private bool _keyOpen;
+    private bool _keyOpen, _languageOn, _holdSymbols;
     private Key _pressed, _hot;
     /// <summary>How far the symbols have faded in (0 hidden, 1 shown), and where they're heading.</summary>
     private double _shown, _target;
@@ -76,11 +79,16 @@ public sealed class MapDeck : FrameworkElement
     private bool _isActive, _showVisualizer, _lyricsOn;
     private double _visualizerOpacity = 1;
 
+    // What the map is limited to, in its bottom left corner (under the visualizer, like the map)
+    private readonly TextBlock _noteText = new() { FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), FontSize = 11.5, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Border _note = new() { Background = Brush(Color.FromArgb(0xB8, 0x10, 0x14, 0x18)), CornerRadius = new CornerRadius(4), Padding = new Thickness(7, 2, 7, 3), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+
     public MapDeck()
     {
         Map = new WorldMap { Ink = Brushes.White, Compact = true };
         Map.SetResourceReference(WorldMap.AccentProperty, "AccentFillColorDefaultBrush");
-        _children = new VisualCollection(this) { _background, Map, _visualizer, _lyrics, _glass, _shade, _keys };
+        _note.Child = _noteText;
+        _children = new VisualCollection(this) { _background, Map, _note, _visualizer, _lyrics, _glass, _shade, _keys };
         System.Windows.Automation.AutomationProperties.SetName(_visualizer, "Visualizer over the map");
         foreach (var (key, _, name) in Keys)
         {
@@ -94,10 +102,12 @@ public sealed class MapDeck : FrameworkElement
         _keys.Opacity = _shade.Opacity = 0;
         _fade.Tick += (_, _) => FadeStep();
         // The accent the lit symbols take comes from the map
-        DependencyPropertyDescriptor.FromProperty(WorldMap.AccentProperty, typeof(WorldMap))
-            .AddValueChanged(Map, (_, _) => { if (IsLoaded) DrawKeys(); });
+        // (watched only while it's on a window: it would keep the radio in memory once it's closed)
+        var accent = DependencyPropertyDescriptor.FromProperty(WorldMap.AccentProperty, typeof(WorldMap));
         Loaded += (_, _) =>
         {
+            accent.RemoveValueChanged(Map, OnAccentChanged);
+            accent.AddValueChanged(Map, OnAccentChanged);
             PanelFinish.Changed -= OnFinishChanged;
             PanelFinish.Changed += OnFinishChanged;
             // The keys take the radio's text color when it's chosen for them
@@ -107,11 +117,14 @@ public sealed class MapDeck : FrameworkElement
         };
         Unloaded += (_, _) =>
         {
+            accent.RemoveValueChanged(Map, OnAccentChanged);
             PanelFinish.Changed -= OnFinishChanged;
             RadioText.KeyInkChanged -= OnFinishChanged;
         };
         Cursor = null;
     }
+
+    private void OnAccentChanged(object? sender, EventArgs e) => DrawKeys();
 
     private void OnFinishChanged(object? sender, EventArgs e) => RenderAll();
 
@@ -120,6 +133,38 @@ public sealed class MapDeck : FrameworkElement
 
     /// <summary>MINE or ALL was pressed: true for every station.</summary>
     public event EventHandler<bool>? SourceClicked;
+
+    /// <summary>The language key was pressed.</summary>
+    public event EventHandler? LanguageClicked;
+
+    /// <summary>The pointer is on the language key.</summary>
+    public bool IsOverLanguageKey => KeyAt(Mouse.GetPosition(this)) == Key.Language;
+
+    /// <summary>What the map is limited to, such as "Spanish · 5,040 stations" (null: nothing): the language key is lit.</summary>
+    public string? LanguageNote
+    {
+        get => _languageOn ? _noteText.Text : null;
+        set
+        {
+            _noteText.Text = value ?? "";
+            _note.Visibility = value != null ? Visibility.Visible : Visibility.Collapsed;
+            if (_languageOn == (value != null)) return;
+            _languageOn = value != null;
+            if (IsLoaded) DrawKeys();
+        }
+    }
+
+    /// <summary>The symbols stay (and the visualizer keeps away) with the pointer elsewhere: a window of the map's is open.</summary>
+    public bool HoldSymbols
+    {
+        get => _holdSymbols;
+        set
+        {
+            if (_holdSymbols == value) return;
+            _holdSymbols = value;
+            FadeTo(value || IsMouseOver ? 1 : 0);
+        }
+    }
 
     /// <summary>KEY was pressed.</summary>
     public event EventHandler? KeyClicked;
@@ -244,6 +289,7 @@ public sealed class MapDeck : FrameworkElement
         Map.Measure(new Size(MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
         _visualizer.Measure(new Size(MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
         _lyrics.Measure(new Size(MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
+        _note.Measure(new Size(MapWindow.Width - 2 * Inset - ShadeWidth - 16, 40));
         foreach (var (hit, key) in _hits) hit.Measure(RectOf(key).Size);
         return new Size(DeckWidth, DeckHeight);
     }
@@ -256,6 +302,7 @@ public sealed class MapDeck : FrameworkElement
         Map.Arrange(inside);
         _visualizer.Arrange(inside);
         _lyrics.Arrange(inside);
+        _note.Arrange(new Rect(new Point(inside.X + 8, inside.Bottom - 8 - _note.DesiredSize.Height), _note.DesiredSize));
         foreach (var (hit, key) in _hits) hit.Arrange(RectOf(key));
         return new Size(DeckWidth, DeckHeight);
     }
@@ -279,7 +326,7 @@ public sealed class MapDeck : FrameworkElement
     {
         base.OnMouseLeave(e);
         SetHot(Key.None);
-        if (_pressed == Key.None) FadeTo(0);
+        if (_pressed == Key.None && !_holdSymbols) FadeTo(0);
     }
 
     private void FadeTo(double target)
@@ -332,7 +379,7 @@ public sealed class MapDeck : FrameworkElement
         if (IsMouseCaptured) ReleaseMouseCapture();
         DrawKeys();
         e.Handled = true;
-        if (!IsMouseOver) FadeTo(0);
+        if (!IsMouseOver && !_holdSymbols) FadeTo(0);
         if (KeyAt(e.GetPosition(this)) != key) return;
         switch (key)
         {
@@ -341,6 +388,7 @@ public sealed class MapDeck : FrameworkElement
             case Key.World: Map.FitWorld(); break;
             case Key.Mine: SourceClicked?.Invoke(this, false); break;
             case Key.All: SourceClicked?.Invoke(this, true); break;
+            case Key.Language: LanguageClicked?.Invoke(this, EventArgs.Empty); break;
             case Key.Legend: KeyClicked?.Invoke(this, EventArgs.Empty); break;
             case Key.Visualizer: VisualizerClicked?.Invoke(this, EventArgs.Empty); break;
             case Key.Lyrics: LyricsClicked?.Invoke(this, EventArgs.Empty); break;
@@ -353,7 +401,7 @@ public sealed class MapDeck : FrameworkElement
         if (_pressed == Key.None) return;
         _pressed = Key.None;
         DrawKeys();
-        if (!IsMouseOver) FadeTo(0);
+        if (!IsMouseOver && !_holdSymbols) FadeTo(0);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -420,6 +468,7 @@ public sealed class MapDeck : FrameworkElement
             {
                 Key.Mine => !_showsAll,
                 Key.All => _showsAll,
+                Key.Language => _languageOn,
                 Key.Legend => _keyOpen,
                 Key.Visualizer => _showVisualizer,
                 Key.Lyrics => _lyricsOn,
@@ -470,6 +519,23 @@ public sealed class MapDeck : FrameworkElement
                 // A scatter of dots, like the map's: every station
                 foreach (var (dx, dy) in new[] { (-5.6, -4.6), (1.4, -6.4), (6.2, -1.6), (-1.6, 0.4), (-6.4, 4.6), (3.4, 5.4) })
                     fills.Children.Add(new EllipseGeometry(new Point(c.X + dx, c.Y + dy), 2, 2));
+                break;
+            case Key.Language:
+                // An A, and a character of another script behind it
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 9, c.Y + 3.4), new Point(c.X - 4.6, c.Y - 7.4)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 4.6, c.Y - 7.4), new Point(c.X - 0.2, c.Y + 3.4)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 7.4, c.Y), new Point(c.X - 1.8, c.Y)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X + 2, c.Y - 1.6), new Point(c.X + 9.4, c.Y - 1.6)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X + 5.7, c.Y - 4.4), new Point(c.X + 5.7, c.Y - 1.6)));
+                var legs = new StreamGeometry();
+                using (var g = legs.Open())
+                {
+                    g.BeginFigure(new Point(c.X + 8, c.Y - 1.6), false, false);
+                    g.BezierTo(new Point(c.X + 7.4, c.Y + 3.4), new Point(c.X + 4.6, c.Y + 6.4), new Point(c.X + 1.2, c.Y + 7.8), true, true);
+                    g.BeginFigure(new Point(c.X + 3.6, c.Y - 1.6), false, false);
+                    g.BezierTo(new Point(c.X + 4.2, c.Y + 3), new Point(c.X + 6.6, c.Y + 6.2), new Point(c.X + 9.8, c.Y + 7.8), true, true);
+                }
+                strokes.Children.Add(legs);
                 break;
             case Key.Visualizer:
                 // A wave, as the visualizer swirls to the music

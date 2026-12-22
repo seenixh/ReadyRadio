@@ -756,18 +756,18 @@
                                         <TextBlock Text="NEXT" Style="{StaticResource KeyCaption}" />
                                     </StackPanel>
                                 </Button>
-                                <Button Style="{StaticResource KeyButton}" Click="Fav_Click" ToolTip="Favorite this station" AutomationProperties.Name="Favorite">
+                                <Button Style="{StaticResource KeyButton}" Click="Fav_Click" ContextMenuOpening="Fav_RightClick" ToolTip="{Binding IsFavorite, Converter={StaticResource StationListTip}}" AutomationProperties.Name="{Binding IsFavorite, Converter={StaticResource StationListName}}">
                                     <StackPanel>
-                                        <TextBlock Text="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" Style="{StaticResource KeyGlyph}" />
+                                        <controls:FavoriteIcon Width="16" Height="16" Margin="0,-2" HorizontalAlignment="Center" IsAdded="{Binding IsFavorite, Mode=OneWay}" />
                                         <TextBlock Text="FAV" Style="{StaticResource KeyCaption}" />
                                     </StackPanel>
                                 </Button>
                                 <!-- LIKE, with the MENU key above it at the right end of the keys, level with the alert bulb at the
                                      left end: keeping the radio on top, the units on it, the library and hiding it -->
                                 <Grid x:Name="LikeHost">
-                                    <Button x:Name="LikeKey" Style="{StaticResource KeyButton}" Click="Like_Click" ToolTip="Like this song (H)" AutomationProperties.Name="Like this song">
+                                    <Button x:Name="LikeKey" Style="{StaticResource KeyButton}" Click="Like_Click" ContextMenuOpening="Like_RightClick" ToolTip="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}}" AutomationProperties.Name="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}, ConverterParameter=Name}">
                                         <StackPanel>
-                                            <TextBlock Text="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}" Style="{StaticResource KeyGlyph}" />
+                                            <controls:FavoriteIcon Width="16" Height="16" Margin="0,-2" HorizontalAlignment="Center" IsSong="True" IsAdded="{Binding Liked.IsCurrentLiked, Mode=OneWay}" />
                                             <TextBlock Text="LIKE" Style="{StaticResource KeyCaption}" />
                                         </StackPanel>
                                     </Button>

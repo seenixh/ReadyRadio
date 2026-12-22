@@ -52,7 +52,7 @@ public sealed class WeatherPageViewModel : ObservableObject
         {
             if ((p as WeatherStation ?? Selected) is { } w) try { Clipboard.SetText(w.Station.StreamUrl); } catch { }
         });
-        OpenHomepageCommand = new RelayCommand(p => Shell.Open((p as WeatherStation ?? Selected)?.Station.Homepage));
+        OpenHomepageCommand = new RelayCommand(p => Shell.OpenWebsite((p as WeatherStation ?? Selected)?.Station.Homepage));
 
         _weather.Changed += (_, _) => Sync();
         _weather.PropertyChanged += OnWeatherPropertyChanged;

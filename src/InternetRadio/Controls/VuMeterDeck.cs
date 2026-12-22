@@ -276,7 +276,7 @@ public sealed class VuMeterDeck : FrameworkElement
             WheelChanged -= RepaintIfChanged;
             UpdateRunning();
         };
-        IsVisibleChanged += (_, _) => UpdateRunning();
+        OnScreen.Watch(this, UpdateRunning);
         RenderAll();
     }
 
@@ -1334,7 +1334,7 @@ public sealed class VuMeterDeck : FrameworkElement
 
     private void UpdateRunning()
     {
-        bool shown = IsLoaded && IsVisible;
+        bool shown = OnScreen.Is(this);
         bool listen = shown && _isActive;
         if (listen && _lease == null)
         {
@@ -2219,12 +2219,13 @@ public sealed class BrushedPlate : FrameworkElement
 
     /// <summary>
     /// The plate in <paramref name="r"/>, in the finish chosen or the meters' metal. <paramref name="units"/> are where
-    /// the units sit on it, for a shiny metal, which shades the metal beside each unit alike.
+    /// the units sit on it, for a shiny metal, which shades the metal beside each unit alike. <paramref name="own"/> is
+    /// what it's made of when no finish is chosen, instead of the meters' metal.
     /// </summary>
-    internal static void Draw(DrawingContext dc, Rect r, VuTheme theme, double radius, bool screws, IReadOnlyList<Rect>? units = null)
+    internal static void Draw(DrawingContext dc, Rect r, VuTheme theme, double radius, bool screws, IReadOnlyList<Rect>? units = null, PanelFinish? own = null)
     {
         var plate = VuMeterDeck.PlateFor(theme.Plate);
-        var finish = PanelFinish.Current;
+        var finish = PanelFinish.Current ?? own;
         var shape = VuMeterDeck.Frozen(new RectangleGeometry(r, radius, radius));
         if (finish is { Kind: FinishKind.Wood or FinishKind.Carbon })
         {

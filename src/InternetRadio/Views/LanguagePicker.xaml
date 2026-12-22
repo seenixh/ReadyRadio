@@ -1,0 +1,193 @@
+<UserControl x:Class="InternetRadio.Views.LanguagePicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="310" FontFamily="Segoe UI Variable Text, Segoe UI" Focusable="True">
+    <!-- The world map's languages, to tick the ones it shows the stations of (none ticked, it shows them all). A dark card
+         like the random key's window; on the World map page it takes the app's theme (see LanguagePicker.Open). -->
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="PickBack" Color="#161A1F" />
+        <SolidColorBrush x:Key="PickEdge" Color="#33FFFFFF" />
+        <SolidColorBrush x:Key="PickInk" Color="#F2FFFFFF" />
+        <SolidColorBrush x:Key="PickSoft" Color="#B8FFFFFF" />
+        <SolidColorBrush x:Key="PickFaint" Color="#99FFFFFF" />
+        <SolidColorBrush x:Key="PickField" Color="#0DFFFFFF" />
+        <SolidColorBrush x:Key="PickBox" Color="#99FFFFFF" />
+        <SolidColorBrush x:Key="PickHover" Color="#1FFFFFFF" />
+        <SolidColorBrush x:Key="PickPressed" Color="#2EFFFFFF" />
+
+        <Style x:Key="CloseKey" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Width="28" Height="28" CornerRadius="14" Background="Transparent">
+                            <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{DynamicResource PickSoft}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PickHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A row that lights under the mouse -->
+        <Style x:Key="Row" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="5" Background="Transparent" Padding="6,5,8,5">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PickHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PickPressed}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The box to find a language -->
+        <Style x:Key="FindBox" TargetType="TextBox">
+            <Setter Property="Foreground" Value="{DynamicResource PickInk}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource PickInk}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd" Height="28" CornerRadius="5" Background="{DynamicResource PickField}" BorderBrush="{DynamicResource PickEdge}" BorderThickness="1"
+                                Padding="25,0,6,0">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A tick box, like the one for a preset button's second row -->
+        <Style x:Key="Box" TargetType="Border">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PickBox}" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource PickBack}" BorderBrush="{DynamicResource PickEdge}" BorderThickness="1" CornerRadius="8" Padding="14,8,8,12">
+        <StackPanel>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource CloseKey}" Click="Close_Click"
+                        ToolTip="Close" AutomationProperties.Name="Close" />
+                <TextBlock Text="Languages on the map" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PickInk}" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock FontSize="12.5" Foreground="{DynamicResource PickSoft}" TextWrapping="Wrap" Margin="0,0,8,8"
+                       Text="Tick languages to show only the stations that broadcast in them, on the radio's map and the World map page." />
+
+            <!-- Every language: ticked when none is -->
+            <Button Style="{StaticResource Row}" Click="Every_Click" Margin="-6,0,6,0" AutomationProperties.Name="Every language">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="22" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Box}">
+                        <TextBlock x:Name="EveryCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <DockPanel Grid.Column="1">
+                        <TextBlock x:Name="EveryDetail" DockPanel.Dock="Right" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBlock x:Name="EveryName" Text="Every language" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
+                    </DockPanel>
+                </Grid>
+            </Button>
+            <!-- The stations that don't say -->
+            <Button Style="{StaticResource Row}" Click="NotListed_Click" Margin="-6,0,6,0" AutomationProperties.Name="Language not listed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="22" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Box}">
+                        <TextBlock x:Name="NotListedCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <DockPanel Grid.Column="1">
+                        <TextBlock x:Name="NotListedDetail" DockPanel.Dock="Right" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBlock x:Name="NotListedName" Text="Language not listed" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
+                    </DockPanel>
+                </Grid>
+            </Button>
+            <!-- Finding a language among many: the list shows the ones whose name has what's typed -->
+            <Grid Margin="0,6,6,4">
+                <TextBox x:Name="Find" Style="{StaticResource FindBox}" TextChanged="Find_TextChanged"
+                         AutomationProperties.Name="Find a language" />
+                <TextBlock x:Name="FindHint" Text="Find a language" FontSize="12.5" Foreground="{DynamicResource PickFaint}" Margin="27,0,0,0"
+                           VerticalAlignment="Center" IsHitTestVisible="False" />
+                <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{DynamicResource PickFaint}" Margin="9,0,0,0"
+                           VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
+            </Grid>
+            <TextBlock x:Name="NoLanguages" FontSize="12.5" Foreground="{DynamicResource PickSoft}" TextWrapping="Wrap" Margin="0,2,8,2"
+                       Visibility="Collapsed" />
+            <ScrollViewer x:Name="Scroller" MaxHeight="260" VerticalScrollBarVisibility="Auto" Margin="-6,0,0,0">
+                <ItemsControl x:Name="Languages" Margin="0,0,6,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource Row}" Click="Language_Click" AutomationProperties.Name="{Binding Name}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="22" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource Box}">
+                                        <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" Visibility="Hidden" />
+                                    </Border>
+                                    <DockPanel Grid.Column="1">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
+                                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                                        <TextBlock x:Name="Name" Text="{Binding Name}" FontSize="13.5" Foreground="{DynamicResource PickInk}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Grid>
+                            </Button>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsChosen}" Value="True">
+                                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <Border Height="1" Background="{DynamicResource PickEdge}" Margin="0,8,6,8" />
+            <TextBlock x:Name="Reach" FontSize="12" Foreground="{DynamicResource PickSoft}" TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
+        </StackPanel>
+    </Border>
+</UserControl>

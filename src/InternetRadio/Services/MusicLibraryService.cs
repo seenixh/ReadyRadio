@@ -224,6 +224,9 @@ public sealed class MusicLibraryService : ObservableObject
         var known = Tracks.GroupBy(t => t.Path, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
+        // The folders and files on a drive that isn't there (unplugged, or a network drive that isn't connected yet), and
+        // folders that couldn't be looked through: what's known of them stays
+        var away = new List<string>();
         var found = await Task.Run(() =>
         {
             var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -235,16 +238,25 @@ public sealed class MusicLibraryService : ObservableObject
             };
             foreach (var folder in folders)
             {
-                if (!Directory.Exists(folder)) continue;
+                if (!Directory.Exists(folder))
+                {
+                    if (DriveIsAway(folder)) away.Add(folder);
+                    continue;
+                }
                 try
                 {
                     foreach (var f in Directory.EnumerateFiles(folder, "*", options))
                         if (IsAudioFile(f) && !excluded.Contains(f)) paths.Add(f);
                 }
-                catch (Exception ex) { Log.Info($"Couldn't look through {folder}: {ex.Message}"); }
+                catch (Exception ex)
+                {
+                    Log.Info($"Couldn't look through {folder}: {ex.Message}");
+                    away.Add(folder);
+                }
             }
             foreach (var f in files)
                 if (File.Exists(f)) paths.Add(f);
+                else if (DriveIsAway(f)) away.Add(f);
             return paths.Select(p => new FileInfo(p)).ToList();
         });
 
@@ -254,6 +266,18 @@ public sealed class MusicLibraryService : ObservableObject
         {
             if (known.TryGetValue(info.FullName, out var t) && t.Size == info.Length && t.Modified == info.LastWriteTimeUtc) result.Add(t);
             else toRead.Add(info);
+        }
+        int kept = 0;
+        if (away.Count > 0)
+        {
+            var here = new HashSet<string>(found.Select(f => f.FullName), StringComparer.OrdinalIgnoreCase);
+            foreach (var t in known.Values)
+            {
+                if (here.Contains(t.Path) || excluded.Contains(t.Path) || !away.Any(a => IsUnder(t.Path, a))) continue;
+                result.Add(t);
+                kept++;
+            }
+            if (kept > 0) Log.Info($"My music: {kept} songs kept whose drive or folder can't be reached now");
         }
 
         if (toRead.Count > 0)
@@ -283,8 +307,20 @@ public sealed class MusicLibraryService : ObservableObject
 
         SetTracks(result);
         ScheduleSave();
-        Status = result.Count == 0 && (folders.Count > 0 || files.Count > 0) ? "No songs found in the folders you added" : null;
+        Status = kept > 0 ? $"{kept:N0} song{(kept == 1 ? "" : "s")} can't be reached right now: the drive isn't connected"
+            : result.Count == 0 && (folders.Count > 0 || files.Count > 0) ? "No songs found in the folders you added" : null;
     }
+
+    // Its drive or network share isn't there, rather than the folder or file having been deleted
+    private static bool DriveIsAway(string path)
+    {
+        try { return Path.GetPathRoot(path) is { Length: > 0 } root && !Directory.Exists(root); }
+        catch { return false; }
+    }
+
+    private static bool IsUnder(string path, string folder) =>
+        path.Equals(folder, StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(folder.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A song's tags, through Windows' own reader (the same one File Explorer uses).</summary>
     private static async Task<MusicTrack> ReadTagsAsync(FileInfo info)

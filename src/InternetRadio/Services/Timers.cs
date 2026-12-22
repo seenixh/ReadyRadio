@@ -162,6 +162,8 @@ public sealed class AlarmService : ObservableObject
         if (station == null) return;
 
         _player.Volume = Math.Clamp(a.Volume, 5, 100);
+        // Muted at that very volume, setting it changes nothing: an alarm has to be heard
+        _player.IsMuted = false;
         _fadeSeconds = Math.Max(0, a.FadeInMinutes) * 60;
         if (_fadeSeconds > 0)
         {
@@ -173,7 +175,7 @@ public sealed class AlarmService : ObservableObject
         {
             _player.FadeFactor = 1;
         }
-        _player.Play(station);
+        _player.Play(station, patient: true);
         Fired?.Invoke(this, station);
     }
 

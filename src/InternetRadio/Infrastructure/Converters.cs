@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 
@@ -64,6 +65,35 @@ public sealed class BoolToTextConverter : IValueConverter
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         value is true ? TrueText : FalseText;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>
+/// The tooltip of the radio's song button: what pressing it does, or with no song named (null), a question mark and why it
+/// can't be added. With "Name" as the parameter, just the words.
+/// </summary>
+public sealed class SongTipConverter : IValueConverter
+{
+    private const string Unknown = "Cannot be added. Song identification not provided.";
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is bool onList)
+        {
+            string does = onList ? "Added to favorite song list" : "Add to favorite song list";
+            return parameter is "Name" ? does : does + "\nRight click to remove.";
+        }
+        if (parameter is "Name") return Unknown;
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock
+        {
+            Text = "\uE9CE", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14,
+            Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center,
+        });
+        row.Children.Add(new TextBlock { Text = Unknown, VerticalAlignment = VerticalAlignment.Center });
+        return row;
+    }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }

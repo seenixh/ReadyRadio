@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests for the log's masking of personal details, the moon's phase, the app's files and web addresses: dotnet test src\InternetRadio.Tests -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The app's own code, compiled in here (these files need nothing else from the app) -->
+    <Compile Include="..\InternetRadio\Services\LogPrivacy.cs" Link="LogPrivacy.cs" />
+    <Compile Include="..\InternetRadio\Services\MoonPhase.cs" Link="MoonPhase.cs" />
+    <Compile Include="..\InternetRadio\Services\JsonStore.cs" Link="JsonStore.cs" />
+    <Compile Include="..\InternetRadio\Services\WebAddress.cs" Link="WebAddress.cs" />
+    <Compile Include="..\InternetRadio\Services\StationLanguages.cs" Link="StationLanguages.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+</Project>

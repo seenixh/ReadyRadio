@@ -10,8 +10,8 @@ namespace InternetRadio.Services;
 /// <summary>
 /// Records shows at a set time, once or on some days of every week. Each recording has its own connection to the
 /// station, so it runs alongside whatever is playing (and alongside a recording started by hand). If the stream drops
-/// it reconnects into a new file until the show's time is up. The app has to be running: if the PC was asleep at the
-/// start time, it records what's left of the show once it wakes.
+/// it reconnects until the show's time is up. The app has to be running: if the PC was asleep at the start time, or the
+/// app restarts during the show, it records what's left of the show then. The PC doesn't go to sleep by itself during one.
 /// </summary>
 public sealed class RecordingScheduler : ObservableObject, IDisposable
 {
@@ -20,12 +20,15 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
     private readonly PlayerService _player;
     private readonly DispatcherTimer _timer;
     private readonly Dictionary<string, Run> _runs = new();
+    private bool _closing;
 
     private sealed class Run
     {
         public required ScheduledRecording Schedule { get; init; }
         public required Station Station { get; init; }
+        public required DateTime Start { get; init; }
         public required DateTime End { get; init; }
+        public required IDisposable Awake { get; init; }
         public StreamRecorder? Recorder { get; set; }
         public List<string> Files { get; } = new();
         public string? LastError { get; set; }
@@ -89,6 +92,7 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
     {
         if (!_runs.TryGetValue(r.Id, out var run)) return;
         run.Stopping = true;
+        Done(run);
         if (run.Recorder is { IsRecording: true } rec) rec.Stop();
         else Finish(run);
     }
@@ -121,7 +125,7 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
         if (r.Date is { } date)
         {
             var start = date.Date.AddHours(r.Hour).AddMinutes(r.Minute);
-            return start.AddMinutes(r.DurationMinutes) > now && (r.LastStarted == null || r.LastStarted < start) ? start : null;
+            return start.AddMinutes(r.DurationMinutes) > now && (r.LastDone == null || r.LastDone < start) ? start : null;
         }
         if (r.Days.Count == 0) return null;
         for (int ahead = 0; ahead <= 7; ahead++)
@@ -171,7 +175,7 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
             if (_runs.ContainsKey(r.Id) || !r.Enabled) continue;
             if (LatestStart(r, now) is not { } start) continue;
             var end = start.AddMinutes(r.DurationMinutes);
-            if (r.LastStarted >= start) continue;
+            if (r.LastDone >= start) continue;
             if (now >= end.AddSeconds(-30))
             {
                 // Missed altogether (the app wasn't running): a one-off is over
@@ -182,9 +186,10 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
                 }
                 continue;
             }
+            if (r.LastStarted >= start) Log.Info($"Carrying on with a scheduled recording that was cut off at {r.StationName}");
             r.LastStarted = start;
             changed = true;
-            Begin(r, end);
+            Begin(r, start, end);
         }
 
         foreach (var run in _runs.Values.ToList())
@@ -193,6 +198,7 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
             if (now >= run.End)
             {
                 run.Stopping = true;
+                Done(run);
                 if (run.Recorder is { IsRecording: true } rec) rec.Stop();
                 else Finish(run);
             }
@@ -204,17 +210,18 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
         if (changed) Save();
     }
 
-    private void Begin(ScheduledRecording r, DateTime end)
+    private void Begin(ScheduledRecording r, DateTime start, DateTime end)
     {
         var station = _player.Lookup(r.StationId);
         if (station == null)
         {
             Log.Info($"Scheduled recording skipped: {r.StationName} is no longer in the library");
             if (r.Date != null) r.Enabled = false;
+            r.LastDone = start;
             Finished?.Invoke(this, (r, Array.Empty<string>(), $"{r.StationName} is no longer in your stations."));
             return;
         }
-        var run = new Run { Schedule = r, Station = station, End = end };
+        var run = new Run { Schedule = r, Station = station, Start = start, End = end, Awake = KeepAwake.While("a scheduled recording") };
         _runs[r.Id] = run;
         Log.Info($"Scheduled recording of {station.Name} until {end:HH:mm}");
         Started?.Invoke(this, r);
@@ -242,10 +249,12 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
                 catch { }
             }
             if (result.Error != null) run.LastError = result.Error;
+            // The app is closing: what's left of the show gets recorded if it runs again in time
+            if (_closing) return;
             if (run.Stopping || DateTime.Now >= run.End.AddSeconds(-10)) Finish(run);
             else
             {
-                // The stream dropped: try again shortly, into a new file
+                // It couldn't go on in that file: try again shortly, into a new one
                 Log.Info($"Scheduled recording of {run.Station.Name} interrupted; reconnecting");
                 run.RetryAt = DateTime.Now.AddSeconds(10);
             }
@@ -263,11 +272,19 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
         }
     }
 
+    // This showing is over (set as soon as it's stopped, before its file is closed: the app may be closing too)
+    private static void Done(Run run)
+    {
+        run.Schedule.LastDone = run.Start;
+        if (run.Schedule.Date != null) run.Schedule.Enabled = false;
+    }
+
     private void Finish(Run run)
     {
         if (!_runs.Remove(run.Schedule.Id)) return;
         run.Stopping = true;
-        if (run.Schedule.Date != null) run.Schedule.Enabled = false;
+        run.Awake.Dispose();
+        Done(run);
         Save();
         string? error = run.Files.Count == 0 ? run.LastError ?? "Nothing was recorded." : null;
         Finished?.Invoke(this, (run.Schedule, run.Files, error));
@@ -283,8 +300,10 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
     public void Dispose()
     {
         _timer.Stop();
+        _closing = true;
         foreach (var run in _runs.Values)
         {
+            run.Awake.Dispose();
             run.Stopping = true;
             run.Recorder?.Stop();
         }

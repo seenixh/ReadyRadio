@@ -36,7 +36,7 @@ public sealed class LocalStationsPageViewModel : ObservableObject
         {
             if ((p as LocalStation ?? Selected) is { } s) try { Clipboard.SetText(s.Station.StreamUrl); } catch { }
         });
-        OpenHomepageCommand = new RelayCommand(p => Shell.Open((p as LocalStation ?? Selected)?.Station.Homepage));
+        OpenHomepageCommand = new RelayCommand(p => Shell.OpenWebsite((p as LocalStation ?? Selected)?.Station.Homepage));
 
         _local.Changed += (_, _) => Sync();
         _local.PropertyChanged += OnLocalPropertyChanged;

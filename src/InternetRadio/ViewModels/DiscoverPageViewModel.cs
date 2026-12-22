@@ -106,7 +106,7 @@ public sealed class DiscoverPageViewModel : ObservableObject
         {
             if ((p as RbStation ?? SelectedResult) is { } r) try { Clipboard.SetText(r.StreamUrl); } catch { }
         });
-        OpenHomepageCommand = new RelayCommand(p => Shell.Open((p as RbStation ?? SelectedResult)?.Homepage));
+        OpenHomepageCommand = new RelayCommand(p => Shell.OpenWebsite((p as RbStation ?? SelectedResult)?.Homepage));
         ToggleBulkCommand = RelayCommand.From(() => ShowBulk = !ShowBulk);
 
         _library.StationsChanged += (_, _) => RefreshLibraryMarks();

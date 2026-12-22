@@ -59,9 +59,7 @@ public sealed class VisualizerView : Grid
         Children.Add(_image);
         Children.Add(_message);
 
-        Loaded += (_, _) => UpdateLease();
-        Unloaded += (_, _) => UpdateLease();
-        IsVisibleChanged += (_, _) => UpdateLease();
+        OnScreen.Watch(this, UpdateLease);
     }
 
     public Stretch Stretch
@@ -75,7 +73,7 @@ public sealed class VisualizerView : Grid
     private void UpdateLease()
     {
         var service = Service;
-        bool want = IsLoaded && IsVisible && service != null;
+        bool want = OnScreen.Is(this) && service != null;
         if (want && _lease == null)
         {
             service!.PropertyChanged += OnServiceChanged;

@@ -34,6 +34,39 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- The languages: like the chips beside it, and lit like them while the map is limited to some -->
+        <Style x:Key="LanguageChip" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="13" Padding="12,4">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xF2B7;" FontFamily="{StaticResource IconFont}" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding LanguageText}" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="8" Margin="7,1,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding LanguageOn}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="LegendText" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -64,6 +97,8 @@
                 <RadioButton Style="{StaticResource ChipToggle}" Tag="&#xE774;" Content="Every station" GroupName="MapSource"
                              IsChecked="{Binding ShowsDirectory}" Margin="0,0,6,0"
                              ToolTip="Show every station in the Radio Browser directory that has a location (downloaded once, then kept for a week)" />
+                <Button x:Name="LanguageButton" Style="{StaticResource LanguageChip}" Click="Language_Click" Margin="0,0,6,0"
+                        ToolTip="Show only the stations that broadcast in some languages" AutomationProperties.Name="Languages on the map" />
             </StackPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource SoftButton}" Tag="&#xE72C;" Content="Update list" Margin="8,0,0,0"
                     Command="{Binding RefreshCommand}"

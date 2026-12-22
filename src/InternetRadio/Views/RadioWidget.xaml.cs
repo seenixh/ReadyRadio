@@ -73,6 +73,7 @@ public partial class RadioWidget : Window, IRadioWidget
         };
 
         vm.PropertyChanged += OnVmChanged;
+        vm.FavoriteNoted += OnFavoriteNoted;
         vm.Player.PropertyChanged += OnPlayerChanged;
         vm.Recorder.PropertyChanged += OnRecorderChanged;
         ApplyPresetRows();
@@ -132,6 +133,7 @@ public partial class RadioWidget : Window, IRadioWidget
             WakeEye();
         };
         IsVisibleChanged += (_, _) => UpdateTicking();
+        StateChanged += (_, _) => UpdateTicking();
         LocationChanged += (_, _) =>
         {
             if (!_positioned) return;
@@ -218,6 +220,7 @@ public partial class RadioWidget : Window, IRadioWidget
         _marqueeOverflow = 0;
         UpdateTicking();
         _vm.PropertyChanged -= OnVmChanged;
+        _vm.FavoriteNoted -= OnFavoriteNoted;
         _vm.Player.PropertyChanged -= OnPlayerChanged;
         _vm.Recorder.PropertyChanged -= OnRecorderChanged;
         _vm.Art.PropertyChanged -= OnArtChanged;
@@ -545,7 +548,7 @@ public partial class RadioWidget : Window, IRadioWidget
     /// <summary>Follows the drawing rhythm while the eye or the song line is moving and the radio shows, and only then.</summary>
     private void UpdateTicking()
     {
-        bool want = IsVisible && (_eyeMoving || _marqueeOverflow > 0);
+        bool want = IsVisible && WindowState != WindowState.Minimized && (_eyeMoving || _marqueeOverflow > 0);
         if (want == _ticking) return;
         _ticking = want;
         if (want)
@@ -762,8 +765,27 @@ public partial class RadioWidget : Window, IRadioWidget
     private void Prev_Click(object sender, RoutedEventArgs e) => _vm.Step(-1);
     private void Next_Click(object sender, RoutedEventArgs e) => _vm.Step(1);
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
-    private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
-    private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();
+    private void Fav_Click(object sender, RoutedEventArgs e) => _vm.AddFavorite();
+    private void Like_Click(object sender, RoutedEventArgs e) => _vm.AddLike();
+
+    // A click only adds; a right-click on either takes it off the list (and doesn't open the radio's menu)
+    private void Fav_RightClick(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        _vm.RemoveFavorite();
+    }
+
+    private void Like_RightClick(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        _vm.RemoveLike();
+    }
+
+    // The card is like the dial: its glass, lit or dark, in its brass frame, with the dial's ink, on the cabinet's wood
+    private void OnFavoriteNoted(object? sender, FavoriteNote note) => FavoriteCard.Show(this, RadioBody, Scale, note,
+        new CardLook((Brush)FindResource(_vm.IsOn ? "DialOn" : "DialOff"), (Brush)FindResource("Brass"), 3, NameText.Foreground,
+            Lit: _vm.IsOn,
+            Glass: false, PanelFinish.Find(PanelFinish.CabinetKey)));
 
     private void Preset_Click(object sender, RoutedEventArgs e)
     {

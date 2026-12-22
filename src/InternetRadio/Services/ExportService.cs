@@ -80,7 +80,7 @@ public sealed class ExportService
     private static ExportResult WriteZip(string path, string version)
     {
         var data = AppPaths.DataDir;
-        var files = FilesToExport(data).ToList();
+        var files = FilesToExport(data).Where(f => !IsSpare(Path.GetFileName(f))).ToList();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         // Written next to its final place, then moved there: a half-written export never looks like a finished one
         var part = path + ".part";
@@ -106,6 +106,10 @@ public sealed class ExportService
         Log.Info($"Exported {files.Count} files to {path}");
         return new ExportResult(path, files.Count, bytes);
     }
+
+    // The app's own copies of its files: they're of no use elsewhere, but an import mustn't leave them behind
+    private static bool IsSpare(string name) =>
+        name.EndsWith(JsonStore.BackupSuffix, StringComparison.OrdinalIgnoreCase) || name.Contains(".json.unreadable-", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Everything in the data folder but the log, half-saved files, an import waiting to happen and the data put aside by earlier imports.</summary>
     private static IEnumerable<string> FilesToExport(string data)

@@ -251,7 +251,7 @@ public sealed class SpectrumDeck : FrameworkElement
             WheelChanged -= OnWheelChanged;
             UpdateRunning();
         };
-        IsVisibleChanged += (_, _) => UpdateRunning();
+        OnScreen.Watch(this, UpdateRunning);
         RenderAll();
     }
 
@@ -1019,7 +1019,7 @@ public sealed class SpectrumDeck : FrameworkElement
 
     private void UpdateRunning()
     {
-        bool shown = IsLoaded && IsVisible;
+        bool shown = OnScreen.Is(this);
         bool listen = shown && _isActive;
         if (listen && _lease == null)
         {

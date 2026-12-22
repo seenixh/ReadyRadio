@@ -35,5 +35,12 @@ Natural Earth (world map outlines, 1:110m and 1:50m admin 0 countries)
 Public domain. Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.
 
 ------------------------------------------------------------------------------
+CGI Moon Kit (the moon's color and height, for the picture of its phase)
+https://svs.gsfc.nasa.gov/4720
+Credit: NASA's Scientific Visualization Studio, from data of the Lunar
+Reconnaissance Orbiter's camera (LROC) and laser altimeter (LOLA) teams.
+Used under NASA's media guidelines; NASA doesn't endorse this app.
+
+------------------------------------------------------------------------------
 LibVLC / LibVLCSharp (audio playback) - LGPL-2.1, https://www.videolan.org
 NAudio (system sound capture fallback) - MIT, https://github.com/naudio/NAudio

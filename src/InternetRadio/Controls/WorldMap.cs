@@ -381,6 +381,7 @@ public sealed class WorldMap : FrameworkElement
         _fanX = new float[n];
         _fanY = new float[n];
         _index = null;
+        _playing = new HashSet<int>(); // (they point into the list before)
         _sx = new float[n];
         _sy = new float[n];
         _rank = new int[n];

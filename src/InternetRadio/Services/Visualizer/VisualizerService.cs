@@ -22,6 +22,9 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
     // A picture that hasn't changed for this long (with the visualizer showing) means its OpenGL context is dead
     private const double StillSeconds = 6;
 
+    // Sound quieter than this counts as silence, in which many presets come to rest
+    private const float Audible = 0.002f;
+
     private readonly SettingsService _settings;
     private readonly Dispatcher _ui;
     private readonly object _clientLock = new();
@@ -50,6 +53,8 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
     // picture stopped coming or changing (a graphics driver that was reset leaves the old context drawing nothing new)
     private volatile bool _restart;
     private DateTime _lastStillRestart = DateTime.MinValue;
+    private string? _presetKey;      // the preset shown last, kept over a restart while it's locked
+    private string? _stillPreset;    // the one that was as still after a restart: that's how it looks
     private readonly DispatcherTimer _watchdog;
     private int _watchedFrame = -1, _stalledTicks;
 
@@ -317,7 +322,8 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
             var categories = _presets.Categories;
             _ui.InvokeAsync(() => Categories = categories);
             if (_presets.Count == 0) Log.Info("Visualizer: no presets found, showing projectM's default");
-            LoadPreset(forward: true, smooth: false);
+            if (!(_isLocked && _presetKey is { } locked && ShowPreset(_presets.Open(locked), smooth: false)))
+                LoadPreset(forward: true, smooth: false);
 
             uint maxSamples = Math.Max(64, ProjectM.projectm_pcm_get_max_samples());
             Gl.timeBeginPeriod(1);
@@ -326,7 +332,8 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
             var beatWaits = new WaitHandle[] { _frameWanted, _wake };
             _restart = false;
             uint sum1 = 0, sum2 = 0;
-            double stillSince = -1;
+            double stillSince = -1, heardAt = -1;
+            bool movedOn = false;
             double nextFrame = 0;
             double idleSince = -1;
             double lastAudio = 0, audioSince = -1;
@@ -391,9 +398,12 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
                         float boost = (float)Math.Min(40, 1 / gain);
                         for (int i = 0; i < frames * 2; i++) pcm[i] *= boost;
                     }
+                    float loudest = 0;
+                    for (int i = 0; i < frames * 2; i++) loudest = Math.Max(loudest, Math.Abs(pcm[i]));
+                    if (loudest > Audible) heardAt = t;
                     if (!levelLogged)
                     {
-                        for (int i = 0; i < frames * 2; i++) peak = Math.Max(peak, Math.Abs(pcm[i]));
+                        peak = Math.Max(peak, loudest);
                         if (audioSince < 0) audioSince = t;
                         if (t - audioSince > 5)
                         {
@@ -433,16 +443,29 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
                 if (_back.Length != bytes) _back = new byte[bytes];
                 fixed (byte* b = _back) gl.ReadPixels(b);
 
-                // The same picture again (or the one before it, as the two buffers take turns) for several seconds:
-                // the context is drawing nothing new. Start over, at most every two minutes (a preset may be still).
+                // The same picture again (or the one before it, as the two buffers take turns) for several seconds while
+                // there's sound: another preset first, as some come to rest. If that doesn't move either, the context
+                // is drawing nothing new, so start over, at most every two minutes. In silence a still picture is right.
                 uint sum = Checksum(_back, bytes);
                 double seen = clock.Elapsed.TotalSeconds;
-                if (sum != sum1 && sum != sum2) stillSince = -1;
+                bool moving = sum != sum1 && sum != sum2;
+                if (moving) movedOn = false;
+                if (moving || heardAt < 0 || seen - heardAt > 1) stillSince = -1;
                 else if (stillSince < 0) stillSince = seen;
-                else if (seen - stillSince > StillSeconds && DateTime.UtcNow - _lastStillRestart > TimeSpan.FromMinutes(2))
+                else if (seen - stillSince <= StillSeconds) { }
+                else if (!movedOn && !_isLocked && _presets.Current is { } still)
+                {
+                    Log.Info($"Visualizer preset came to rest ({still.Name}): showing another");
+                    _presets.MarkBroken(still);
+                    LoadPreset(forward: true, smooth: false);
+                    movedOn = true;
+                    stillSince = -1;
+                }
+                else if (!(_isLocked && _stillPreset == _presetKey) && DateTime.UtcNow - _lastStillRestart > TimeSpan.FromMinutes(2))
                 {
                     _lastStillRestart = DateTime.UtcNow;
-                    Log.Error($"Visualizer: its picture stopped changing for {StillSeconds:0} seconds");
+                    _stillPreset = _presetKey;
+                    Log.Error($"Visualizer: its picture stopped changing for {StillSeconds:0} seconds ({_presets.Current?.Name}{(_isLocked ? ", locked" : "")})");
                     Log.Info("Visualizer: starting it again (a frozen picture)");
                     _restart = true;
                 }
@@ -556,9 +579,14 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
     private void LoadPreset(bool forward, bool smooth)
     {
         if (_presets == null || _pm == IntPtr.Zero) return;
-        var next = forward ? _presets.Next() : _presets.Previous();
-        if (next is not { } preset) return;
+        ShowPreset(forward ? _presets.Next() : _presets.Previous(), smooth);
+    }
+
+    private bool ShowPreset((PresetInfo Info, string Text)? next, bool smooth)
+    {
+        if (next is not { } preset) return false;
         ProjectM.projectm_load_preset_data(_pm, preset.Text, smooth);
+        _presetKey = preset.Info.Key;
         var name = preset.Info.Name;
         var category = preset.Info.Category;
         _ui.InvokeAsync(() =>
@@ -567,6 +595,7 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
             PresetCategory = category;
             PresetChanged?.Invoke(this, EventArgs.Empty);
         });
+        return true;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

@@ -11,8 +11,15 @@ public static class Dialogs
     public const string InfoIcon = "\uE946", QuestionIcon = "\uE9CE", WarningIcon = "\uE7BA";
 
     internal static Window? Owner =>
-        Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsVisible && w is not RadioWidget)
-        ?? Application.Current.Windows.OfType<MainWindow>().FirstOrDefault(w => w.IsVisible);
+        Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsVisible)
+        ?? Application.Current.Windows.OfType<MainWindow>().FirstOrDefault(w => w.IsVisible)
+        ?? Radios.FirstOrDefault();
+
+    private static IEnumerable<Window> Radios => Application.Current.Windows.OfType<Window>()
+        .Where(w => w is ModernRadio or RadioWidget && w.IsVisible && w.WindowState != WindowState.Minimized);
+
+    /// <summary>The radio stays on top of every window, so a question has to as well, or it could open behind it.</summary>
+    internal static bool OnTop => Radios.Any(w => w.Topmost);
 
     /// <summary>Asks a yes-or-no question; No is the default, so Enter doesn't remove or replace anything by accident.</summary>
     public static bool Confirm(string message, string title) =>
@@ -63,6 +70,7 @@ public static class Dialogs
             ResizeMode = ResizeMode.NoResize,
             ShowInTaskbar = false,
             Owner = owner,
+            Topmost = OnTop,
             WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
         };
         int picked = buttons.Length - 1;
@@ -110,6 +118,7 @@ public static class Dialogs
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = Owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             Owner = Owner,
+            Topmost = OnTop,
             ShowInTaskbar = false,
         };
         ok.Click += (_, _) => window.DialogResult = true;
@@ -128,7 +137,7 @@ public static class Dialogs
     /// <summary>Shows the station editor. Returns the edited copy, or null when canceled.</summary>
     public static Station? EditStation(Station station, bool isNew)
     {
-        var editor = new StationEditorWindow(station, isNew) { Owner = Owner };
+        var editor = new StationEditorWindow(station, isNew) { Owner = Owner, Topmost = OnTop };
         if (editor.Owner == null) editor.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         return editor.ShowDialog() == true ? editor.Station : null;
     }

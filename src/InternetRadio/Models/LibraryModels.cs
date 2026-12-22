@@ -138,6 +138,11 @@ public sealed class ScheduledRecording
     public bool Enabled { get; set; } = true;
     /// <summary>When the last recording of this schedule began.</summary>
     public DateTime? LastStarted { get; set; }
+    /// <summary>
+    /// The start time of the last showing that's over: recorded to its end, stopped by hand or impossible to record. One
+    /// that began but isn't over (the app or the PC restarted during it) carries on when the app runs again.
+    /// </summary>
+    public DateTime? LastDone { get; set; }
 }
 
 /// <summary>A song someone liked while it played.</summary>
@@ -405,6 +410,9 @@ public sealed class AppSettings
     public bool RadioKeysMatchText { get; set; }
     public double WidgetScale { get; set; } = 0.9;
     public string WidgetBand { get; set; } = "all";
+
+    /// <summary>What the WX key goes back to, kept while the weather is on so it's still on after a restart. Null when it's off.</summary>
+    public WeatherReturn? WeatherReturn { get; set; }
     public bool TuningStatic { get; set; } = true;
 
     /// <summary>"Modern" (album art screen) or "Vintage" (wooden table radio).</summary>
@@ -419,6 +427,11 @@ public sealed class AppSettings
 
     /// <summary>What the world map shows: "Library" (your stations) or "Directory" (every station with a location).</summary>
     public string MapSource { get; set; } = "Library";
+    /// <summary>
+    /// The languages both world maps are limited to, such as "Spanish" (and MapLanguagesService.NotListed for stations that
+    /// name none). Empty: every language.
+    /// </summary>
+    public List<string>? MapLanguages { get; set; } = new();
     /// <summary>Clicking a dot on the world map marks it, so you can see which stations you've tried.</summary>
     public bool MapMarkClicked { get; set; } = true;
     /// <summary>How a clicked dot is marked: "Line" (a line through it) or "Color" (another color).</summary>
@@ -626,6 +639,20 @@ public sealed class AppSettings
 
     /// <summary>Which warnings interrupt: "Both" (severe and extreme), "Extreme" or "Severe".</summary>
     public string WeatherAlertInterruptFor { get; set; } = "Both";
+}
+
+/// <summary>
+/// The radio's place while the weather is on, for the WX key to go back to: the station that was playing (null when the
+/// radio was off) and the one it showed, by id, or, on the weather band itself, the band before it and its station.
+/// </summary>
+public sealed class WeatherReturn
+{
+    public string? Band { get; set; }
+    public string? StationId { get; set; }
+    public string? ShownId { get; set; }
+
+    /// <summary>A severe weather alert put the weather on by itself.</summary>
+    public bool Interrupted { get; set; }
 }
 
 /// <summary>Where the user is, for finding local weather stations. Coordinates are stored rounded to about 10 km.</summary>

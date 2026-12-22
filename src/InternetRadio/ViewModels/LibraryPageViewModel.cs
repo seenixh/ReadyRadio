@@ -102,7 +102,7 @@ public sealed class LibraryPageViewModel : ObservableObject
         CancelCheckCommand = RelayCommand.From(() => Health.Cancel());
         RemoveOfflineCommand = RelayCommand.From(RemoveOffline, () => ItemCount > 0);
         CopyUrlCommand = new RelayCommand(p => CopyUrl(p as Station ?? SelectedStation));
-        OpenHomepageCommand = new RelayCommand(p => Shell.Open((p as Station ?? SelectedStation)?.Homepage));
+        OpenHomepageCommand = new RelayCommand(p => Shell.OpenWebsite((p as Station ?? SelectedStation)?.Homepage));
         // Not while a column sort or a search changes what's shown next to what
         MoveUpCommand = RelayCommand.From(() => Move(-1), () => IsListSection && SelectedStation != null && !HasSearch && !IsColumnSorted);
         MoveDownCommand = RelayCommand.From(() => Move(+1), () => IsListSection && SelectedStation != null && !HasSearch && !IsColumnSorted);

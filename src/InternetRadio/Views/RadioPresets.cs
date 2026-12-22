@@ -120,7 +120,8 @@ public static class RadioPresets
         UseLayoutRounding = true,
     });
 
-    private static T Plain<T>(T element) where T : FrameworkElement
+    /// <summary>In the app's ordinary type, whatever a popup would take from what it's over.</summary>
+    internal static T Plain<T>(T element) where T : FrameworkElement
     {
         TextElement.SetFontFamily(element, new FontFamily("Segoe UI Variable Text, Segoe UI"));
         TextElement.SetFontWeight(element, FontWeights.Normal);

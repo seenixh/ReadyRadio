@@ -45,6 +45,7 @@ public sealed class VolumeLeveler : IDisposable
 
     private string? _key;          // the station being measured
     private string? _keyName;      // and its name, for the log
+    private readonly HashSet<string> _logged = new();   // the stations whose loudness is in the log since the app started
     private double _power;         // its smoothed loudness (mean square, before the volume); 0 until measured
     private double _heard;         // seconds of sound measured since it started
     private bool _known;           // its loudness was remembered from before
@@ -213,7 +214,7 @@ public sealed class VolumeLeveler : IDisposable
         double db = Math.Round(10 * Math.Log10(_power), 1);
         var map = _settings.Current.StationLoudness;
         if (map.TryGetValue(_key, out double old) && Math.Abs(old - db) < 0.2) return;
-        if (!map.ContainsKey(_key) || Math.Abs(old - db) >= 1)
+        if (_logged.Add(_key))
             Log.Info($"Loudness of {_keyName ?? _key}: {db} dB (turned {_wanted:+0.0;-0.0} dB)");
         map[_key] = db;
         _target = null;

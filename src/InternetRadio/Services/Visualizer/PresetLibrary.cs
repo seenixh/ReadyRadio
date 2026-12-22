@@ -92,6 +92,16 @@ internal sealed class PresetLibrary : IDisposable
         return null;
     }
 
+    /// <summary>A preset by its key, as the first one shown.</summary>
+    public (PresetInfo Info, string Text)? Open(string key)
+    {
+        int index = _all.FindIndex(p => p.Info.Key == key);
+        if (index < 0 || Read(index) is not { } found) return null;
+        _history.Add(index);
+        _historyPos = _history.Count - 1;
+        return found;
+    }
+
     public (PresetInfo Info, string Text)? Previous()
     {
         while (_historyPos > 0)

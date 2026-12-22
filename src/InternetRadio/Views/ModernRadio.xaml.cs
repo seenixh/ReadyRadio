@@ -80,13 +80,13 @@ public partial class ModernRadio : Window, IRadioWidget
         // The screen's own corners are rounded, whatever its height
         LedScreen.SizeChanged += (_, e) => LedScreen.Clip = new RectangleGeometry(new Rect(e.NewSize), 5, 5);
         SizeScreen();
-        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(TitleText, (_, _) => FitTitle());
+        TitleTextProperty.AddValueChanged(TitleText, OnTitleChanged);
         TitleText.SizeChanged += (_, e) =>
         {
             if (e.WidthChanged) FitTitle();
         };
         // The grooves in the plate follow the units as they're shown, hidden or moved (cheap when nothing moved)
-        Body.LayoutUpdated += (_, _) => UpdateSeams();
+        Body.LayoutUpdated += OnBodyLayout;
 
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _saveTimer.Tick += (_, _) =>
@@ -96,6 +96,7 @@ public partial class ModernRadio : Window, IRadioWidget
         };
 
         vm.PropertyChanged += OnVmChanged;
+        vm.FavoriteNoted += OnFavoriteNoted;
         _art.PropertyChanged += OnArtChanged;
         _lyrics.PropertyChanged += OnLyricsChanged;
         _lyrics.Changed += OnLyricsFound;
@@ -232,6 +233,8 @@ public partial class ModernRadio : Window, IRadioWidget
     /// Tells the plate where each unit sits, so it can stamp the grooves between them: where it's laid out, so a unit
     /// lifted off the plate to be moved leaves its grooves where it was.
     /// </summary>
+    private void OnBodyLayout(object? sender, EventArgs e) => UpdateSeams();
+
     private void UpdateSeams()
     {
         var units = new List<Rect>();
@@ -274,15 +277,24 @@ public partial class ModernRadio : Window, IRadioWidget
         base.OnClosing(e);
     }
 
+    private static readonly DependencyPropertyDescriptor TitleTextProperty =
+        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
+
+    private void OnTitleChanged(object? sender, EventArgs e) => FitTitle();
+
     protected override void OnClosed(EventArgs e)
     {
         _saveTimer.Stop();
+        // (these two would keep the closed window in memory)
+        TitleTextProperty.RemoveValueChanged(TitleText, OnTitleChanged);
+        Body.LayoutUpdated -= OnBodyLayout;
         _vm.PropertyChanged -= OnVmChanged;
         _art.PropertyChanged -= OnArtChanged;
         _lyrics.PropertyChanged -= OnLyricsChanged;
         _lyrics.Changed -= OnLyricsFound;
         App.Instance.WeatherReport.ReportChanged -= OnForecastChanged;
         _vis.PropertyChanged -= OnVisualizerChanged;
+        _vm.FavoriteNoted -= OnFavoriteNoted;
         _vm.Player.PropertyChanged -= OnPlayerChanged;
         App.Instance.Recorder.PropertyChanged -= OnRecorderChanged;
         RadioText.Changed -= OnTextColorChanged;
@@ -1441,8 +1453,24 @@ public partial class ModernRadio : Window, IRadioWidget
         if ((sender as FrameworkElement)?.DataContext is PresetKey key) _vm.PressPreset(key.Number);
     }
     private void Wx_Click(object sender, RoutedEventArgs e) => _vm.ToggleWeather();
-    private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
-    private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();
+    private void Fav_Click(object sender, RoutedEventArgs e) => _vm.AddFavorite();
+    private void Like_Click(object sender, RoutedEventArgs e) => _vm.AddLike();
+
+    // A click only adds; a right-click on either takes it off the list (and doesn't open the radio's menu)
+    private void Fav_RightClick(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        _vm.RemoveFavorite();
+    }
+
+    private void Like_RightClick(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        _vm.RemoveLike();
+    }
+
+    private void OnFavoriteNoted(object? sender, FavoriteNote note) => FavoriteCard.Show(this, RadioBody, Scale, note,
+        new CardLook(LedScreen.Background, ScreenBezel.Background, 5, (Brush)FindResource("Ink"), Lit: false, Glass: true, Own: null));
 
     /// <summary>The random key (and R): plays a station picked at random (yours, or the world's), or says why it can't.</summary>
     private void Random_Click(object sender, RoutedEventArgs e) => PlayRandom();
@@ -1495,43 +1523,36 @@ public partial class ModernRadio : Window, IRadioWidget
         note.BeginAnimation(OpacityProperty, show);
     }
 
-    // ------------------------------------------------------------------ the fader's knob mutes
+    // ------------------------------------------------------------------ the fader mutes
 
-    private Point? _knobDown;
-    private int _knobDownVolume;
+    // The volume before a press on the fader, and whether that press unmuted the radio
+    private int _volumeBefore;
+    private bool _pressUnmuted;
 
     /// <summary>
-    /// A press on the fader. On its knob, it's noted, so letting go without moving it mutes the radio (or unmutes it).
-    /// Elsewhere on it while the radio is muted, it unmutes it, leaving the volume where it was.
+    /// A double-click on the fader mutes the radio, at the volume it had before (the first click may have moved it). A
+    /// single press never mutes. While the radio is muted, a press unmutes it: on the knob, which can be dragged from
+    /// there, or elsewhere, leaving the volume where it was.
     /// </summary>
     private void Fader_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        var fader = VolumeFader;
-        _knobDown = null;
-        if (IsOnKnob(e.OriginalSource as DependencyObject, fader))
+        if (!VolumeFader.IsMouseOver) return;
+        var player = _vm.Player;
+        if (e.ClickCount == 2)
         {
-            _knobDown = e.GetPosition(fader);
-            _knobDownVolume = _vm.Player.Volume;
-        }
-        else if (_vm.Player.IsMuted && fader.IsMouseOver)
-        {
-            _vm.Player.IsMuted = false;
             e.Handled = true;
+            // The first of the two clicks unmuted it: that's all a double-click on a muted radio does
+            if (_pressUnmuted) return;
+            player.Volume = _volumeBefore;
+            player.IsMuted = true;
+            return;
         }
+        _volumeBefore = player.Volume;
+        _pressUnmuted = player.IsMuted;
+        if (!player.IsMuted) return;
+        player.IsMuted = false;
+        e.Handled = !IsOnKnob(e.OriginalSource as DependencyObject, VolumeFader);
     }
-
-    private void Fader_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (_knobDown is not { } down) return;
-        _knobDown = null;
-        var up = e.GetPosition(VolumeFader);
-        // Dragged, it was turning the volume
-        if (Math.Abs(up.X - down.X) > 3 || Math.Abs(up.Y - down.Y) > 3 || _vm.Player.Volume != _knobDownVolume) return;
-        _vm.Player.IsMuted = !_vm.Player.IsMuted;
-    }
-
-    /// <summary>The press is over (or was taken away mid-press, by another window, say).</summary>
-    private void Fader_LostMouseCapture(object sender, MouseEventArgs e) => _knobDown = null;
 
     private static bool IsOnKnob(DependencyObject? element, Slider fader)
     {

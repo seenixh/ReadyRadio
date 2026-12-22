@@ -42,6 +42,9 @@ public sealed class MapStation
     /// <summary>…and its stream, for stations the directory doesn't know.</summary>
     internal string? MarkUrl => string.IsNullOrWhiteSpace(StreamUrl) ? null : _markUrl ??= "url:" + StreamUrl.Trim().TrimEnd('/').ToLowerInvariant();
 
+    /// <summary>The languages it broadcasts in, each under one name; none when the directory (and your library) doesn't say.</summary>
+    public IReadOnlyList<string> Languages => StationLanguages.Of(string.IsNullOrWhiteSpace(Language) ? Saved?.Language : Language);
+
     public bool InLibrary => Saved != null;
     public string Place => string.Join(", ", new[] { State, Country }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).Distinct());
     public string Details

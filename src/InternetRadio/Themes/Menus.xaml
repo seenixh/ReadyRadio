@@ -7,7 +7,7 @@
 
         Every row has the same four columns, so text lines up whatever the row is:
           [icon or check] [label]  [value or shortcut] [›]
-        - Icon: a Segoe Fluent glyph in MenuItem.Icon (a string).
+        - Icon: a Segoe Fluent glyph in MenuItem.Icon (a string), or a small drawing (the radio's FavoriteIcon).
         - Check: a check mark for an on/off item (IsCheckable), or a dot for one choice of several (Tag="Choice").
         - Value: MenuItem.InputGestureText. On an item it's the shortcut key; on a submenu it's what's chosen now.
         Section headings use the MenuHeading style.
@@ -119,8 +119,8 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Icon, check mark or choice dot -->
-                    <TextBlock x:Name="IconGlyph" Text="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}"
-                               FontFamily="{DynamicResource IconFont}" FontSize="14" Opacity="0.85"
+                    <ContentPresenter x:Name="IconGlyph" Content="{TemplateBinding Icon}"
+                               TextElement.FontFamily="{DynamicResource IconFont}" TextElement.FontSize="14" Opacity="0.85"
                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                     <TextBlock x:Name="CheckGlyph" Text="&#xE73E;" FontFamily="{DynamicResource IconFont}" FontSize="13"
                                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"

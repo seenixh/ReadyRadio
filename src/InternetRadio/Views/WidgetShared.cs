@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using InternetRadio.Controls;
@@ -204,7 +205,7 @@ internal static class WidgetPlacement
 internal static class WidgetMenu
 {
     // Segoe Fluent Icons glyphs used in the menus (the same ones the radio's own buttons use)
-    private const string PlayIcon = "\uE768", StopIcon = "\uE71A", BandIcon = "\uE704", StarIcon = "\uE734", StarFilledIcon = "\uE735",
+    private const string PlayIcon = "\uE768", StopIcon = "\uE71A", BandIcon = "\uE704",
         CoverIcon = "\uE72C", RecordIcon = "\uE7C8", SleepIcon = "\uE708", ScreenIcon = "\uE7F4", MapIcon = "\uE909",
         MetersIcon = "\uEC4A", SpectrumIcon = "\uE9D2", EqualizerIcon = "\uE9E9", VisualizerIcon = "\uE9D9", StyleIcon = "\uE7F5",
         FinishIcon = "\uE771", SizeIcon = "\uE9A6", LibraryIcon = "\uE8F1", HideIcon = "\uE921", ExitIcon = "\uE7E8",
@@ -213,7 +214,6 @@ internal static class WidgetMenu
         SoundIcon = "\uE767", TextColorIcon = "\uE8D3", WeatherIcon = "\uE753", AlertIcon = "\uE7BA", LyricsIcon = "\uE90B",
         CalendarIcon = "\uE787", FolderIcon = "\uE838",
         FontIcon = "\uE8D2", FontSizeIcon = "\uE8E9", ScrollIcon = "\uE8CB", SettingsIcon = "\uE713";
-    public const string HeartIcon = "\uEB51", HeartFilledIcon = "\uEB52";
 
     public static void Populate(ContextMenu menu, WidgetViewModel vm, Action applyLayout, bool modern)
     {
@@ -228,10 +228,10 @@ internal static class WidgetMenu
         menu.Items.Add(BandMenu(vm));
         menu.Items.Add(WeatherMenu(vm, modern));
         if (vm.Player.CurrentStation is { IsLocal: false })
-            menu.Items.Add(Command(vm.IsFavorite ? "Remove from favorites" : "Add to favorites", vm.IsFavorite ? StarFilledIcon : StarIcon, vm.ToggleFavorite, "F"));
+            menu.Items.Add(Command(vm.IsFavorite ? "Remove from favorite station list" : "Add to favorite station list", FavoriteIcon(false, vm.IsFavorite), vm.ToggleFavorite, "F"));
         if (app.Liked.CanLikeCurrent)
-            menu.Items.Add(Command(app.Liked.IsCurrentLiked ? "Unlike this song" : "Like this song",
-                app.Liked.IsCurrentLiked ? HeartFilledIcon : HeartIcon, () => app.Liked.ToggleCurrent(), "H"));
+            menu.Items.Add(Command(app.Liked.IsCurrentLiked ? "Remove from favorite song list" : "Add to favorite song list",
+                FavoriteIcon(true, app.Liked.IsCurrentLiked), vm.ToggleLike, "H"));
         if (vm.Art.CanFindAnother)
             menu.Items.Add(Command("Find a different cover", CoverIcon, vm.Art.FindAnother, "C"));
         if (vm.Art.CanSearchByName)
@@ -1216,6 +1216,12 @@ internal static class WidgetMenu
             x.WidgetMapSource = MapPageViewModel.LibrarySource;
             x.WidgetMap = true;
         })));
+        var languages = App.Instance.MapLanguages;
+        root.Items.Add(Command("Languages…", null, () =>
+        {
+            if (!App.Instance.Settings.Current.WidgetMap) ChangeMeters(x => x.WidgetMap = true);
+            WidgetMap.OpenLanguages();
+        }, languages.IsOn ? languages.Text : "Every language"));
         Section(root, "Visualizer");
         root.Items.Add(Toggle("Play the visualizer over the map", s.WidgetMapVisualizer, () => ChangeMeters(x =>
         {
@@ -1563,8 +1569,11 @@ internal static class WidgetMenu
 
     // ------------------------------------------------------------------ building blocks (see Themes/Menus.xaml)
 
-    /// <summary>An item that does something, with an icon and its shortcut key.</summary>
-    public static MenuItem Command(string header, string? icon, Action action, string? shortcut = null)
+    /// <summary>The radio's own picture for its station or song button, for the menu item that does the same.</summary>
+    private static Controls.FavoriteIcon FavoriteIcon(bool song, bool added) => new() { Width = 16, Height = 16, IsSong = song, IsAdded = added };
+
+    /// <summary>An item that does something, with an icon (a glyph, or a small drawing) and its shortcut key.</summary>
+    public static MenuItem Command(string header, object? icon, Action action, string? shortcut = null)
     {
         var item = new MenuItem { Header = header, Icon = icon, InputGestureText = shortcut ?? "" };
         item.Click += (_, _) => action();
@@ -1848,7 +1857,20 @@ internal static class WidgetMap
     /// <summary>Each map unit's key (shown in its own window beside the radio).</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDeck, RadioMapKey> Keys = new();
 
+    /// <summary>Each map unit's stations, before the languages it's limited to.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDeck, List<MapStation>> Stations = new();
+
+    private static event EventHandler? LanguagesRequested;
+
+    /// <summary>A map unit (the sender) has other stations: yours instead of every station, say, or the list arrived.</summary>
+    private static event EventHandler? StationsChanged;
+
     private static bool ShowsAll => App.Instance.Settings.Current.WidgetMapSource != MapPageViewModel.LibrarySource;
+
+    /// <summary>Opens the languages by the radio's map, once a menu they were chosen in is gone and the map is there.</summary>
+    public static void OpenLanguages() => Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => LanguagesRequested?.Invoke(null, EventArgs.Empty));
+
+    private static List<MapStation> All(MapDeck deck) => Stations.TryGetValue(deck, out var all) ? all : new();
 
     public static void Attach(MapDeck deck)
     {
@@ -1902,6 +1924,46 @@ internal static class WidgetMap
         deck.VisualizerClicked += (_, _) => WidgetMenu.ChangeMeters(x => x.WidgetMapVisualizer = !x.WidgetMapVisualizer);
         deck.LyricsClicked += (_, _) => app.Lyrics.OnMap = !app.Lyrics.OnMap;
 
+        // The languages to show, in a window beside the map that stays open for more
+        Popup? open = null;
+        long closed = 0;
+        void ShowLanguages()
+        {
+            // (the press that closed it was on the key itself: that's what it was for)
+            if (open != null || !deck.IsVisible || Environment.TickCount64 - closed < 500) return;
+            (open, var picker) = LanguagePicker.Open(deck, () => All(deck), themed: false, (size, map, shadow) =>
+            {
+                // To the right of the radio, or to its left; with no room there, over the map beside the symbols
+                double scale = map.Width / MapDeck.DeckWidth, gap = 28 * scale;
+                return
+                [
+                    new Point(map.Width + gap - shadow, -shadow),
+                    new Point(-size.Width - gap + shadow, -shadow),
+                    new Point(map.Width - 60 * scale - size.Width + shadow, -shadow),
+                ];
+            });
+            deck.HoldSymbols = true;
+            var window = picker;
+            EventHandler reload = (sender, _) =>
+            {
+                if (ReferenceEquals(sender, deck)) window.Reload();
+            };
+            StationsChanged += reload;
+            open.Closed += (_, _) =>
+            {
+                StationsChanged -= reload;
+                closed = deck.IsOverLanguageKey ? Environment.TickCount64 : 0;
+                open = null;
+                deck.HoldSymbols = false;
+            };
+        }
+        deck.LanguageClicked += (_, _) => ShowLanguages();
+        EventHandler onLanguagesRequested = (_, _) => ShowLanguages();
+        EventHandler onLanguages = (_, _) =>
+        {
+            if (deck.IsVisible) ShowStations(deck);
+        };
+
         EventHandler onChanged = (_, _) =>
         {
             if (deck.IsVisible) Refresh(deck);
@@ -1912,6 +1974,10 @@ internal static class WidgetMap
             app.StationMap.Changed += onChanged;
             app.MapMarks.Changed -= onMarks;
             app.MapMarks.Changed += onMarks;
+            app.MapLanguages.Changed -= onLanguages;
+            app.MapLanguages.Changed += onLanguages;
+            LanguagesRequested -= onLanguagesRequested;
+            LanguagesRequested += onLanguagesRequested;
             app.Lyrics.PropertyChanged -= onLyrics;
             app.Lyrics.PropertyChanged += onLyrics;
             deck.LyricsOn = app.Lyrics.OnMap;
@@ -1921,13 +1987,17 @@ internal static class WidgetMap
         {
             app.StationMap.Changed -= onChanged;
             app.MapMarks.Changed -= onMarks;
+            app.MapLanguages.Changed -= onLanguages;
+            LanguagesRequested -= onLanguagesRequested;
             app.Lyrics.PropertyChanged -= onLyrics;
+            if (open != null) open.IsOpen = false;
             keyWindow?.Close();
         };
         // The station list is only fetched (or read from this PC) once the map is on screen
         deck.IsVisibleChanged += (_, _) =>
         {
             if (deck.IsVisible) _ = LoadAsync(deck);
+            else if (open != null) open.IsOpen = false;
         };
         deck.SourceClicked += (_, all) => WidgetMenu.ChangeMeters(x =>
             x.WidgetMapSource = all ? MapPageViewModel.DirectorySource : MapPageViewModel.LibrarySource);
@@ -1947,14 +2017,26 @@ internal static class WidgetMap
 
     private static void Refresh(MapDeck deck)
     {
-        deck.Map.Stations = App.Instance.StationMap.Build(deck.ShowsAll);
+        Stations.AddOrUpdate(deck, App.Instance.StationMap.Build(deck.ShowsAll));
+        ShowStations(deck);
+        StationsChanged?.Invoke(deck, EventArgs.Empty);
+    }
+
+    /// <summary>The map's stations in the languages it's limited to, with a note of them on the map.</summary>
+    private static void ShowStations(MapDeck deck)
+    {
+        var languages = App.Instance.MapLanguages;
+        var shown = languages.Filter(All(deck));
+        deck.Map.Stations = shown;
+        deck.LanguageNote = !languages.IsOn ? null
+            : $"{languages.Text} · {(shown.Count == 0 ? "no stations here" : shown.Count == 1 ? "1 station" : $"{shown.Count:N0} stations")}";
         Recount(deck);
     }
 
     /// <summary>The key's counts follow the map's stations and the marks.</summary>
     private static void Recount(MapDeck deck)
     {
-        if (Keys.TryGetValue(deck, out var key)) key.Model.Refresh(deck.Map.Stations, deck.ShowsAll);
+        if (Keys.TryGetValue(deck, out var key)) key.Model.Refresh(All(deck), deck.ShowsAll);
     }
 
     private static async Task LoadAsync(MapDeck deck)

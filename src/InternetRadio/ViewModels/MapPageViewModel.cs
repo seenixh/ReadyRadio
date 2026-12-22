@@ -18,6 +18,7 @@ public sealed class MapPageViewModel : ObservableObject
     private readonly SettingsService _settings;
     private readonly StationMapService _map;
     private readonly MapMarksService _marks;
+    private readonly MapLanguagesService _languages;
     private readonly DispatcherTimer _filterTimer;
     private string _markCounts = "";
 
@@ -35,6 +36,13 @@ public sealed class MapPageViewModel : ObservableObject
         _settings = app.Settings;
         _map = app.StationMap;
         _marks = app.MapMarks;
+        _languages = app.MapLanguages;
+        _languages.Changed += (_, _) =>
+        {
+            OnPropertyChanged(nameof(LanguageText));
+            OnPropertyChanged(nameof(LanguageOn));
+            if (_shown) ApplyFilter(frame: false);
+        };
 
         _filterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _filterTimer.Tick += (_, _) =>
@@ -121,7 +129,17 @@ public sealed class MapPageViewModel : ObservableObject
 
     private void CountMarks() => MarkCounts = _marks.CountText(_all, ShowsDirectory);
 
-    /// <summary>The dots on the map (after the search filter).</summary>
+    /// <summary>What the Language button says: the languages the map is limited to.</summary>
+    public string LanguageText => _languages.IsOn ? _languages.Text : "Language";
+    public bool LanguageOn => _languages.IsOn;
+
+    /// <summary>The map's stations, before the search and the languages.</summary>
+    public IReadOnlyList<MapStation> All => _all;
+
+    /// <summary>The map has other stations (see <see cref="All"/>).</summary>
+    public event EventHandler? AllChanged;
+
+    /// <summary>The dots on the map (after the search and the languages).</summary>
     public IReadOnlyList<MapStation> Stations
     {
         get => _stations;
@@ -217,16 +235,18 @@ public sealed class MapPageViewModel : ObservableObject
         _all = _map.Build(ShowsDirectory);
         CountMarks();
         ApplyFilter(frame: false);
+        AllChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void ApplyFilter(bool frame)
     {
         string f = _filter.Trim();
-        if (f.Length == 0) Stations = _all;
+        var spoken = _languages.Filter(_all);
+        if (f.Length == 0) Stations = spoken;
         else
         {
             bool Has(string? s) => s != null && s.Contains(f, StringComparison.CurrentCultureIgnoreCase);
-            Stations = _all.Where(s => Has(s.Name) || Has(s.Tags) || Has(s.Country) || Has(s.State) || Has(s.Language)).ToList();
+            Stations = spoken.Where(s => Has(s.Name) || Has(s.Tags) || Has(s.Country) || Has(s.State) || Has(s.Language)).ToList();
         }
         UpdateStatus();
         if (frame && f.Length > 0 && Stations.Count > 0) FrameRequested?.Invoke(this, Stations);
@@ -242,7 +262,11 @@ public sealed class MapPageViewModel : ObservableObject
         else
         {
             string what = ShowsDirectory ? "stations" : "of your stations";
-            parts.Add(_filter.Trim().Length > 0 ? $"{shown:N0} of {total:N0} {what} match \"{_filter.Trim()}\"" : $"{total:N0} {what}");
+            bool searched = _filter.Trim().Length > 0;
+            parts.Add((searched || _languages.IsOn ? $"{shown:N0} of {total:N0} {what}" : $"{total:N0} {what}") +
+                      (searched ? $" match \"{_filter.Trim()}\"" : ""));
+            if (_languages.IsOn)
+                parts.Add(_languages.Text == MapLanguagesService.NotListed ? "only those with no language listed" : $"only {_languages.Text}");
             int approximate = _all.Count(s => s.Approximate && s.InLibrary);
             if (approximate > 0) parts.Add($"{approximate:N0} of yours shown on their country (the directory doesn't know where)");
             int unplaced = _library.Stations.Count - _all.Count(s => s.InLibrary);

@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Windows.Threading;
 using InternetRadio.Infrastructure;
 using InternetRadio.Models;
@@ -58,6 +59,17 @@ public sealed class PlayerService : ObservableObject, IDisposable
     private int _requestGen;  // bumped (UI thread) for every play/stop request
     private int _activeGen;   // generation of the media currently loaded in VLC
     private int _retries;
+
+    // A station that has played, or that the app started by itself (the alarm, or coming back on at startup), isn't
+    // given up on after a few tries: the internet may be out, or Windows only just awake
+    private bool _patient, _hasPlayed;
+    private DateTime? _troubleSince;
+    private DateTime _lastTry;
+    private bool _waiting;
+    private int _pauses;
+    private TaskCompletionSource _networkBack = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(15);
+    private const double PatientPauseSeconds = 10;
     private int _subItemHops;
     private bool _started;
     // This request's play has been counted (once it started playing; a retry doesn't count again)
@@ -98,6 +110,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         _http = http;
         _stallWatch = new DispatcherTimer(DispatcherPriority.Background, _ui) { Interval = TimeSpan.FromSeconds(1) };
         _stallWatch.Tick += (_, _) => CheckStall();
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
 
         // --no-equalizer-vlcfreqs: the equalizer's bands are the ISO octaves (31 Hz to 16 kHz) the equalizer unit shows
         _vlc = new LibVLC(enableDebugLogs: false, "--no-video", "--http-reconnect", "--no-sub-autodetect-file",
@@ -519,9 +532,13 @@ public sealed class PlayerService : ObservableObject, IDisposable
     public Station? Lookup(string? id) =>
         string.IsNullOrEmpty(id) ? null : _library.Get(id) ?? _library.GetPlayed(id) ?? FindStation?.Invoke(id);
 
-    public void Play(Station station, IReadOnlyList<Station>? queue = null)
+    /// <param name="patient">Keep trying for a while if it can't be reached: for a station nobody just picked.</param>
+    public void Play(Station station, IReadOnlyList<Station>? queue = null, bool patient = false)
     {
         if (_disposed) return;
+        _patient = patient;
+        _hasPlayed = false;
+        _troubleSince = null;
         if (queue != null) _queueList = queue;
         int gen = Interlocked.Increment(ref _requestGen);
         LastPlayRequest = DateTime.UtcNow;
@@ -906,7 +923,8 @@ public sealed class PlayerService : ObservableObject, IDisposable
         }
     }
 
-    private void DumpVlcLog(string reason)
+    /// <summary>Writes the player's last warnings and errors to the log; true when one says a certificate was refused.</summary>
+    private bool DumpVlcLog(string reason, bool write = true)
     {
         string text;
         lock (_vlcLog)
@@ -914,29 +932,70 @@ public sealed class PlayerService : ObservableObject, IDisposable
             text = string.Join(Environment.NewLine + "    ", _vlcLog);
             _vlcLog.Clear();
         }
-        Log.Info($"{reason} ({_currentStation?.Name}: {_currentStation?.StreamUrl}){(text.Length > 0 ? Environment.NewLine + "    " + text : "")}");
+        if (write) Log.Info($"{reason} ({_currentStation?.Name}: {_currentStation?.StreamUrl}){(text.Length > 0 ? Environment.NewLine + "    " + text : "")}");
+        return text.Contains("Certificate verification failure", StringComparison.OrdinalIgnoreCase);
     }
 
     private async void Retry(int gen)
     {
-        DumpVlcLog($"Stream problem (attempt {_retries + 1})");
-        if (_started && DateTime.Now - _playingSince > TimeSpan.FromSeconds(30)) _retries = 0;
-        if (_retries >= MaxRetries)
+        // While it waits for a station to come back, the log has the first of those tries, not all of them
+        bool refused = DumpVlcLog($"Stream problem (attempt {_retries + 1})", write: _retries < MaxRetries || !_waiting);
+        if (_started && DateTime.Now - _playingSince > TimeSpan.FromSeconds(30))
         {
-            Fail(gen, _started
+            // It has played for a while: whatever happened, it's worth waiting for
+            _retries = 0;
+            _troubleSince = null;
+            _patient = _hasPlayed = true;
+        }
+        // The PC slept in between: the wait starts over
+        if (DateTime.UtcNow - _lastTry > TimeSpan.FromMinutes(2)) _troubleSince = null;
+        _lastTry = DateTime.UtcNow;
+        _troubleSince ??= DateTime.UtcNow;
+        if (_retries >= MaxRetries && (!_patient || DateTime.UtcNow - _troubleSince > Patience))
+        {
+            Fail(gen, _started || _hasPlayed
                 ? "The stream dropped and couldn't be reconnected."
                 : "Couldn't connect to this station. It may be offline right now; try the next one.");
             return;
         }
-        _retries++;
-        _statusOverride = $"Reconnecting ({_retries}/{MaxRetries})…";
+        bool waiting = _waiting = _retries >= MaxRetries;
+        if (!waiting) _retries++;
+        _statusOverride = !NetworkInterface.GetIsNetworkAvailable() ? "No network connection. Waiting for it…"
+            : waiting ? "Reconnecting…" : $"Reconnecting ({_retries}/{MaxRetries})…";
         State = PlaybackState.Connecting;
         OnPropertyChanged(nameof(StatusText));
-        await Task.Delay(TimeSpan.FromSeconds(1.5 * _retries));
-        if (gen != _requestGen || _currentStation == null || _disposed) return;
+        _progressAt = DateTime.UtcNow; // (the pause isn't the station being slow)
+        int number = ++_pauses;
+        // (or at once, when the network comes back)
+        var pause = Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(waiting ? PatientPauseSeconds : 1.5 * _retries)), _networkBack.Task);
+        if (refused && _streamUrl is { } url)
+        {
+            // Windows may know the certificate's root when the player doesn't yet (see CertificateCheck)
+            bool? trusted = await CertificateCheck.AskWindowsAsync(_http, url);
+            Log.Info("The station's security certificate was refused; Windows " +
+                     (trusted switch { true => "trusts it, so trying again", false => "doesn't trust it either", null => "couldn't be asked" }));
+            if (gen != _requestGen || _disposed) return;
+            if (trusted == false)
+            {
+                Fail(gen, "This station's security certificate isn't valid, so the radio won't connect to it.");
+                return;
+            }
+        }
+        await pause;
+        if (gen != _requestGen || number != _pauses || _currentStation == null || _disposed) return;
         _started = false;
         _progressAt = DateTime.UtcNow;
         StartStream(_currentStation.StreamUrl, gen);
+    }
+
+    // The network came back: a station waiting for it tries again now (a moment later, once it has an address and names
+    // can be looked up)
+    private async void OnNetworkChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        Log.Info(e.IsAvailable ? "The network is back" : "The network went away");
+        if (!e.IsAvailable) return;
+        await Task.Delay(2000).ConfigureAwait(false);
+        Interlocked.Exchange(ref _networkBack, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
     }
 
     /// <summary>
@@ -1125,6 +1184,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
         Interlocked.Increment(ref _requestGen);
         _icyCts?.Cancel();
         var shutdown = Task.Run(() =>
