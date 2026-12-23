@@ -403,6 +403,8 @@ public sealed class AppSettings
     /// name none). Empty: every language.
     /// </summary>
     public List<string>? MapLanguages { get; set; } = new();
+    /// <summary>The languages leave out stations with a name in another language too, whatever the directory says they speak.</summary>
+    public bool MapLanguagesStrict { get; set; }
     /// <summary>Clicking a dot on the world map marks it, so you can see which stations you've tried.</summary>
     public bool MapMarkClicked { get; set; } = true;
     /// <summary>How a clicked dot is marked: "Line" (a line through it) or "Color" (another color).</summary>

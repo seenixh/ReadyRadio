@@ -232,6 +232,12 @@ public static class StationLanguages
     private static readonly Dictionary<string, string> ByCode = Codes.Split(", ")
         .ToDictionary(c => c[..c.LastIndexOf(' ')], c => c[(c.LastIndexOf(' ') + 1)..]);
     private const int LongestName = 3; // words
+    // In a station's name these are a kind of music or people as often as what it speaks: "Irish Radio", "Latin Hits"
+    private static readonly HashSet<string> Kinds = ["Latin", "Irish", "Creole", "Hawaiian", "Scots", "Romani", "Cree", "Pali", "Akan"];
+
+    /// <summary>The language this word is the English name of ("spanish"); null if it's another word.</summary>
+    internal static string? Named(string plain) =>
+        ByName.TryGetValue(plain, out var name) && name.Equals(plain, StringComparison.OrdinalIgnoreCase) && !Kinds.Contains(name) ? name : null;
 
     private static Dictionary<string, string> Build()
     {
@@ -291,7 +297,7 @@ public static class StationLanguages
     }
 
     /// <summary>In small letters without accents, and with a space for anything that isn't a letter or a number.</summary>
-    private static string Plain(string text)
+    internal static string Plain(string text)
     {
         var plain = new StringBuilder(text.Length);
         foreach (char c in text.ToLowerInvariant().Normalize(NormalizationForm.FormD))

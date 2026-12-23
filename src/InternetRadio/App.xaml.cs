@@ -209,6 +209,7 @@ public partial class App : Application
         MapMarks = new MapMarksService(Settings);
         MapMarks.Load();
         MapLanguages = new MapLanguagesService(Settings);
+        StationMap.Prepare = MapLanguages.Prepare;
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;

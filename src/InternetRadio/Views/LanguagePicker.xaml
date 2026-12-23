@@ -141,6 +141,30 @@
                     </DockPanel>
                 </Grid>
             </Button>
+            <!-- Only the stations with a name in those languages, too -->
+            <Button x:Name="StrictRow" Style="{StaticResource Row}" Click="Strict_Click" Margin="-6,0,6,0" AutomationProperties.Name="Strict filter">
+                <Button.ToolTip>
+                    <ToolTip>
+                        <TextBlock MaxWidth="320" TextWrapping="Wrap"
+                                   Text="Since internet radio stations often do not properly label the language their station transmits, enabling this filter will only select stations that are titled in the specific language(s) set with the language filter." />
+                    </ToolTip>
+                </Button.ToolTip>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="22" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Box}">
+                        <TextBlock x:Name="StrictCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <DockPanel Grid.Column="1">
+                        <TextBlock x:Name="StrictDetail" DockPanel.Dock="Right" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBlock x:Name="StrictName" Text="Strict filter" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
+                    </DockPanel>
+                </Grid>
+            </Button>
             <!-- Finding a language among many: the list shows the ones whose name has what's typed -->
             <Grid Margin="0,6,6,4">
                 <TextBox x:Name="Find" Style="{StaticResource FindBox}" TextChanged="Find_TextChanged"

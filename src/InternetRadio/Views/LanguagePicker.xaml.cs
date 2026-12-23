@@ -10,8 +10,9 @@ namespace InternetRadio.Views;
 
 /// <summary>
 /// The window with the languages of a world map's stations, to tick the ones it shows, with "Every language" ticked while
-/// none is, and "Language not listed" for the stations that don't say. A box finds a language among many. Each choice
-/// takes effect at once, on both maps, and the window stays open for more.
+/// none is, "Language not listed" for the stations that don't say, and "Strict filter" to leave out the stations with a
+/// name in another language. A box finds a language among many. Each choice takes effect at once, on both maps, and the
+/// window stays open for more.
 /// </summary>
 public partial class LanguagePicker : UserControl
 {
@@ -43,6 +44,12 @@ public partial class LanguagePicker : UserControl
             e.Handled = true;
         };
         Reload();
+        // Read now, so that ticking the strict filter doesn't have to wait for it
+        var names = stations().Select(s => s.Name).ToList();
+        _ = Task.Run(() =>
+        {
+            foreach (var name in names) NameLanguages.Of(name);
+        });
     }
 
     private event EventHandler? CloseRequested;
@@ -124,6 +131,11 @@ public partial class LanguagePicker : UserControl
         NotListedName.FontWeight = _notListed.IsChosen ? FontWeights.SemiBold : FontWeights.Normal;
         NotListedDetail.Text = _notListed.Detail;
         var all = _stations();
+        bool strict = _service.IsStrict;
+        int left = _service.LeftOut(all);
+        StrictCheck.Visibility = strict ? Visibility.Visible : Visibility.Hidden;
+        StrictName.FontWeight = strict ? FontWeights.SemiBold : FontWeights.Normal;
+        StrictDetail.Text = left > 0 ? $"{left:N0} left out" : "";
         Reach.Text = every ? $"The map shows all {all.Count:N0} stations" : $"The map shows {_service.Filter(all.ToList()).Count:N0} of {all.Count:N0} stations";
     }
 
@@ -135,6 +147,15 @@ public partial class LanguagePicker : UserControl
     }
 
     private void NotListed_Click(object sender, RoutedEventArgs e) => Toggle(_notListed);
+
+    private void Strict_Click(object sender, RoutedEventArgs e)
+    {
+        _service.IsStrict = !_service.IsStrict;
+        // The languages' counts follow it, and the list stays where it was
+        double at = Scroller.VerticalOffset;
+        Reload();
+        Scroller.ScrollToVerticalOffset(at);
+    }
 
     private void Toggle(MapLanguage language)
     {

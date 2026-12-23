@@ -1002,9 +1002,10 @@ public sealed class WidgetViewModel : ObservableObject
             return mine.Select(s => new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s)).ToList();
         var world = _app.StationMap.Directory;
         var languages = RandomLanguages;
-        // The map goes by the language the directory gives, and by the saved station's own if that gives none
-        bool Fits(string? listed, Station? saved) =>
-            languages == null || StationLanguages.Fits(StationLanguages.Of(string.IsNullOrWhiteSpace(listed) ? saved?.Language : listed), languages);
+        // The map goes by the language the directory gives, and by the saved station's own if that gives none; and by the
+        // name too, with the strict filter
+        bool Fits(string? listed, Station? saved, string? name) => languages == null ||
+            _app.MapLanguages.Fits(StationLanguages.Of(string.IsNullOrWhiteSpace(listed) ? saved?.Language : listed), name, languages);
         var byDirectoryId = new Dictionary<string, Station>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in mine)
             if (!string.IsNullOrWhiteSpace(s.RadioBrowserId)) byDirectoryId.TryAdd(s.RadioBrowserId!.Trim(), s);
@@ -1015,14 +1016,14 @@ public sealed class WidgetViewModel : ObservableObject
             if (m.DirectoryId is { } id && byDirectoryId.TryGetValue(id.Trim(), out var saved))
             {
                 bool placed = !string.IsNullOrWhiteSpace(saved.CountryCode);
-                if (used.Add(saved.Id) && Fits(m.Language, saved))
+                if (used.Add(saved.Id) && Fits(m.Language, saved, m.Name))
                     list.Add(new RandomCandidate("lib:" + saved.Id, placed ? saved.CountryCode : m.CountryCode, placed ? saved.Country : m.Country, () => saved));
                 continue;
             }
-            if (Fits(m.Language, null)) list.Add(new RandomCandidate("dir:" + (m.DirectoryId?.Trim() ?? m.StreamUrl), m.CountryCode, m.Country, m.ToStation));
+            if (Fits(m.Language, null, m.Name)) list.Add(new RandomCandidate("dir:" + (m.DirectoryId?.Trim() ?? m.StreamUrl), m.CountryCode, m.Country, m.ToStation));
         }
         foreach (var s in mine)
-            if (!used.Contains(s.Id) && Fits(null, s)) list.Add(new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s));
+            if (!used.Contains(s.Id) && Fits(null, s, s.Name)) list.Add(new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s));
         return list;
     }
 

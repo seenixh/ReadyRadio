@@ -132,6 +132,9 @@ public sealed class StationMapService
         _library.StationsChanged += (_, _) => RaiseChanged();
     }
 
+    /// <summary>What to work out about the directory's stations before the maps get them; runs in the background.</summary>
+    public Action<IReadOnlyList<MapStation>>? Prepare { get; set; }
+
     /// <summary>The stations on the map changed: the library changed, locations were found or the list arrived.</summary>
     public event EventHandler? Changed;
 
@@ -246,7 +249,7 @@ public sealed class StationMapService
         if (!refresh && Directory.Count == 0 && file.Exists)
         {
             progress?.Report("Loading the station map…");
-            var cached = await Task.Run(() => ReadCache(file.FullName));
+            var cached = await Task.Run(() => Prepared(ReadCache(file.FullName)));
             if (cached != null)
             {
                 Directory = cached;
@@ -257,7 +260,7 @@ public sealed class StationMapService
 
         progress?.Report("Downloading every station with a location from Radio Browser (about 25,000)…");
         var stations = await _directory.GetLocatedStationsAsync();
-        var compact = await Task.Run(() =>
+        var located = await Task.Run(() =>
         {
             var list = new List<CachedStation>(stations.Count);
             foreach (var r in stations)
@@ -276,10 +279,16 @@ public sealed class StationMapService
                 });
             }
             WriteCache(DirectoryFile, list);
-            return list;
+            return Prepared(list.Select(ToMapStation).ToList());
         });
-        Directory = compact.Select(ToMapStation).ToList();
+        Directory = located!;
         DirectoryUpdated = DateTime.Now;
+    }
+
+    private List<MapStation>? Prepared(List<MapStation>? stations)
+    {
+        if (stations != null) Prepare?.Invoke(stations);
+        return stations;
     }
 
     private static List<MapStation>? ReadCache(string path)
