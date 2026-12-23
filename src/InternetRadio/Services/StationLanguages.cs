@@ -10,6 +10,9 @@ namespace InternetRadio.Services;
 /// </summary>
 public static class StationLanguages
 {
+    /// <summary>In a choice of languages, stands for the stations that don't name one.</summary>
+    public const string NotListed = "Language not listed";
+
     private static readonly string[] None = Array.Empty<string>();
     private static readonly ConcurrentDictionary<string, string[]> Known = new(StringComparer.Ordinal);
 
@@ -247,6 +250,13 @@ public static class StationLanguages
     /// <summary>The languages in what the directory says ("english,español mexico"), each once; none when it names no language.</summary>
     public static IReadOnlyList<string> Of(string? listed) =>
         string.IsNullOrWhiteSpace(listed) ? None : Known.GetOrAdd(listed, Read);
+
+    /// <summary>
+    /// A station that broadcasts in these languages is one of those chosen: it has one of them, or it names none and
+    /// <see cref="NotListed"/> is chosen.
+    /// </summary>
+    public static bool Fits(IReadOnlyList<string> spoken, IReadOnlySet<string> chosen) =>
+        spoken.Count > 0 ? spoken.Any(chosen.Contains) : chosen.Contains(NotListed);
 
     private static string[] Read(string listed)
     {

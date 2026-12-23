@@ -17,6 +17,7 @@
     <Compile Include="..\InternetRadio\Services\StationLanguages.cs" Link="StationLanguages.cs" />
     <Compile Include="..\InternetRadio\Services\PresetRules.cs" Link="PresetRules.cs" />
     <Compile Include="..\InternetRadio\Services\StarScale.cs" Link="StarScale.cs" />
+    <Compile Include="..\InternetRadio\Services\RandomWords.cs" Link="RandomWords.cs" />
   </ItemGroup>
 
   <ItemGroup>

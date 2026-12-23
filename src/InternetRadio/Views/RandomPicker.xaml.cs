@@ -8,9 +8,9 @@ namespace InternetRadio.Views;
 
 /// <summary>
 /// The random key's right-click window: whether it picks from your saved stations, and how many stars they need for it,
-/// or from every station in the world; and the countries of the stations, to tick the ones it picks from, with "Every
-/// country" ticked while none is. A box finds a country among many. Each choice takes effect at once, and the window
-/// stays open for more.
+/// or from every station in the world, or only those in the world map's languages while it's limited to some; and the
+/// countries of the stations, to tick the ones it picks from, with "Every country" ticked while none is. A box finds a
+/// country among many. Each choice takes effect at once, and the window stays open for more.
 /// </summary>
 public partial class RandomPicker : UserControl
 {
@@ -68,7 +68,8 @@ public partial class RandomPicker : UserControl
         Countries.ItemsSource = shown;
         string? none = _loadingWorld ? "Getting the world's stations…"
             : _countries.Count == 0 ? (_vm.RandomFrom == RandomSource.World
-                ? "The world's stations aren't here yet."
+                ? !_vm.WorldLoaded ? "The world's stations aren't here yet."
+                    : "The world map's language filter leaves no stations to pick from."
                 : _vm.SavedWithStars(_vm.RandomStars) == 0 ? "It has no stations to pick from yet."
                 : "None of these stations say what country they're from, so it picks from all of them.")
             : shown.Count == 0 ? $"No country has “{find}” in its name."
@@ -101,7 +102,13 @@ public partial class RandomPicker : UserControl
             level.Tag = i == stars ? "On" : null;
             level.ToolTip = (i == 0 ? "Any saved station" : StarScale.AtLeast(i)) + (count == 1 ? ": 1 station" : $": {count:N0} stations");
         }
+        bool filtered = from == RandomSource.World && _vm.MapLanguages != null, inLanguages = filtered && _vm.RandomInMapLanguages;
+        LanguagesRow.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
+        LanguagesCheck.Visibility = inLanguages ? Visibility.Visible : Visibility.Hidden;
+        LanguagesName.FontWeight = inLanguages ? FontWeights.SemiBold : FontWeights.Normal;
+        var (some, all) = _loadingWorld ? (0, 0) : _vm.RandomReach;
         WorldDetail.Text = _loadingWorld ? "Getting them…"
+            : inLanguages && everywhere > 0 ? $"{all:N0} of {everywhere:N0} stations"
             : everywhere > 0 ? $"{everywhere:N0} stations, the world map's and yours"
             : "The world map's stations and yours";
 
@@ -116,7 +123,6 @@ public partial class RandomPicker : UserControl
             Reach.Text = "";
             return;
         }
-        var (some, all) = _vm.RandomReach;
         Reach.Text = every ? all == 0 ? "" : $"Picks from all {all:N0}" : $"Picks from {some:N0} of {all:N0}";
     }
 
@@ -144,6 +150,12 @@ public partial class RandomPicker : UserControl
     private void PickStars(int stars)
     {
         _vm.RandomStars = stars;
+        LoadCountries();
+    }
+
+    private void Languages_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.RandomInMapLanguages = !_vm.RandomInMapLanguages;
         LoadCountries();
     }
 

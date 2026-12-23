@@ -25,7 +25,7 @@ public sealed class MapLanguage(string name, int count, bool isChosen) : Observa
 public sealed class MapLanguagesService(SettingsService settings)
 {
     /// <summary>Stands for the stations that don't name a language.</summary>
-    public const string NotListed = "Language not listed";
+    public const string NotListed = StationLanguages.NotListed;
 
     /// <summary>The languages ticked changed.</summary>
     public event EventHandler? Changed;
@@ -36,6 +36,9 @@ public sealed class MapLanguagesService(SettingsService settings)
     public bool IsOn => Chosen.Count > 0;
 
     public bool IsChosen(string name) => Chosen.Contains(name);
+
+    /// <summary>The languages ticked (and <see cref="NotListed"/>, if it is); none for every language.</summary>
+    public IReadOnlySet<string> Names => Chosen.ToHashSet();
 
     public void Set(string name, bool chosen)
     {
@@ -63,9 +66,8 @@ public sealed class MapLanguagesService(SettingsService settings)
     public List<MapStation> Filter(List<MapStation> stations)
     {
         if (!IsOn) return stations;
-        var chosen = new HashSet<string>(Chosen);
-        bool notListed = chosen.Contains(NotListed);
-        return stations.Where(s => s.Languages is { Count: > 0 } spoken ? spoken.Any(chosen.Contains) : notListed).ToList();
+        var chosen = Names;
+        return stations.Where(s => StationLanguages.Fits(s.Languages, chosen)).ToList();
     }
 
     /// <summary>

@@ -205,6 +205,12 @@ public sealed class AppSettings
     /// <summary>Picking from your saved stations, the fewest stars it picks: 1, 2 or 3; 0 for any station.</summary>
     public int RandomStars { get; set; }
 
+    /// <summary>
+    /// Picking from every station in the world, the random key keeps to the languages the world maps are limited to
+    /// (<see cref="MapLanguages"/>), while they are.
+    /// </summary>
+    public bool RandomMapLanguages { get; set; }
+
     /// <summary>The random key picked from your favorites, before they were saved stations with stars. Only read.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RandomFromFavorites { get; set; }

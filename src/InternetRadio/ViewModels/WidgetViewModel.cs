@@ -170,6 +170,12 @@ public sealed class WidgetViewModel : ObservableObject
             if (_band.Id == TopBand) ScheduleRebuild();
         };
         app.Music.Changed += (_, _) => ScheduleRebuild();
+        app.MapLanguages.Changed += (_, _) =>
+        {
+            if (!RandomInMapLanguages) return;
+            _randomPlayed.Clear();
+            OnPropertyChanged(nameof(RandomToolTip));
+        };
         app.Weather.Changed += (_, _) =>
         {
             if (_band.Id != "wx") return;
@@ -950,6 +956,24 @@ public sealed class WidgetViewModel : ObservableObject
         }
     }
 
+    /// <summary>Picking from every station in the world, it keeps to the languages the world map is limited to, while it is.</summary>
+    public bool RandomInMapLanguages
+    {
+        get => _app.Settings.Current.RandomMapLanguages;
+        set
+        {
+            if (RandomInMapLanguages == value) return;
+            _app.Settings.Current.RandomMapLanguages = value;
+            RandomChoicesChanged();
+        }
+    }
+
+    /// <summary>The languages the world map is limited to, which the random key can keep to; null while it shows every language.</summary>
+    public IReadOnlySet<string>? MapLanguages => _app.MapLanguages.IsOn ? _app.MapLanguages.Names : null;
+
+    /// <summary>The languages the random key keeps to, picking from the world's stations; null for any language.</summary>
+    private IReadOnlySet<string>? RandomLanguages => RandomInMapLanguages ? MapLanguages : null;
+
     /// <summary>The world's stations are here to pick from (the world map's list is on this PC).</summary>
     public bool WorldLoaded => _app.StationMap.Directory.Count > 0;
 
@@ -968,7 +992,8 @@ public sealed class WidgetViewModel : ObservableObject
 
     /// <summary>
     /// What the random key picks from: your saved stations with this many stars or more, or every station in the world
-    /// (the world map's, with yours as you saved them, and yours the map has no place for), before the countries are applied.
+    /// (the world map's, with yours as you saved them, and yours the map has no place for; only those in the map's languages,
+    /// if it keeps to them), before the countries are applied.
     /// </summary>
     private List<RandomCandidate> RandomCandidates(RandomSource from, int stars)
     {
@@ -976,6 +1001,10 @@ public sealed class WidgetViewModel : ObservableObject
         if (from != RandomSource.World)
             return mine.Select(s => new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s)).ToList();
         var world = _app.StationMap.Directory;
+        var languages = RandomLanguages;
+        // The map goes by the language the directory gives, and by the saved station's own if that gives none
+        bool Fits(string? listed, Station? saved) =>
+            languages == null || StationLanguages.Fits(StationLanguages.Of(string.IsNullOrWhiteSpace(listed) ? saved?.Language : listed), languages);
         var byDirectoryId = new Dictionary<string, Station>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in mine)
             if (!string.IsNullOrWhiteSpace(s.RadioBrowserId)) byDirectoryId.TryAdd(s.RadioBrowserId!.Trim(), s);
@@ -985,13 +1014,15 @@ public sealed class WidgetViewModel : ObservableObject
         {
             if (m.DirectoryId is { } id && byDirectoryId.TryGetValue(id.Trim(), out var saved))
             {
-                if (used.Add(saved.Id)) list.Add(new RandomCandidate("lib:" + saved.Id, saved.CountryCode ?? m.CountryCode, saved.Country ?? m.Country, () => saved));
+                bool placed = !string.IsNullOrWhiteSpace(saved.CountryCode);
+                if (used.Add(saved.Id) && Fits(m.Language, saved))
+                    list.Add(new RandomCandidate("lib:" + saved.Id, placed ? saved.CountryCode : m.CountryCode, placed ? saved.Country : m.Country, () => saved));
                 continue;
             }
-            list.Add(new RandomCandidate("dir:" + (m.DirectoryId?.Trim() ?? m.StreamUrl), m.CountryCode, m.Country, m.ToStation));
+            if (Fits(m.Language, null)) list.Add(new RandomCandidate("dir:" + (m.DirectoryId?.Trim() ?? m.StreamUrl), m.CountryCode, m.Country, m.ToStation));
         }
         foreach (var s in mine)
-            if (!used.Contains(s.Id)) list.Add(new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s));
+            if (!used.Contains(s.Id) && Fits(null, s)) list.Add(new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s));
         return list;
     }
 
@@ -1006,7 +1037,8 @@ public sealed class WidgetViewModel : ObservableObject
 
     /// <summary>
     /// The random key: plays a station picked at random from your saved stations (with enough stars) or from every
-    /// station in the world, from the countries ticked for it (or from all of them), and not one it played already until
+    /// station in the world (in the map's languages, if it keeps to them), from the countries ticked for it (or from all of
+    /// them), and not one it played already until
     /// it has been round them all. Next and previous then carry on through the band if the station is in it, or through
     /// your saved stations (the ones with enough stars). The first time it picks from the world, it gets the world map's
     /// stations first, saying so with <paramref name="note"/>. Returns why nothing played, or null.
@@ -1033,6 +1065,10 @@ public sealed class WidgetViewModel : ObservableObject
                     ? "You haven't saved any stations yet to pick from. Press the radio symbol to save the one that's playing, or right-click this key to pick from every station in the world."
                     : stars > 0 && RandomCandidates(from, stars).Count == 0
                     ? $"None of your saved stations have {(stars == StarScale.Most ? "3 stars" : stars == 1 ? "a star" : $"{stars} stars or more")} yet. Click the stars on the radio to rate the one that's playing."
+                    : from == RandomSource.World && RandomLanguages is { } languages
+                    ? RandomCandidates(from, stars).Count == 0
+                        ? $"There are no stations {RandomWords.In(languages)} to pick from. Right-click the key to stop applying the world map's language filter."
+                        : $"None of the world's stations {RandomWords.In(languages)} are from the countries ticked for it. Right-click the key to choose others."
                     : from == RandomSource.World
                     ? "None of the world's stations are from the countries ticked for it. Right-click the key to choose others."
                     : stars > 0
@@ -1153,31 +1189,11 @@ public sealed class WidgetViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The random key's tooltip: what a click picks from, such as "Random: Worldwide stations", "Random: Canada and
-    /// France" or "Random: Saved stations (2 stars and up)". (Its window tells of holding the key, and of R.)
+    /// The random key's tooltip: what a click picks from, such as "Random: Worldwide stations in Spanish", "Random: Canada
+    /// and France" or "Random: Saved stations (2 stars and up)". (Its window tells of holding the key, and of R.)
     /// </summary>
-    public string RandomToolTip
-    {
-        get
-        {
-            var names = RandomCountries
-                .Select(c => CountryName(c.ToUpperInvariant(), null))
-                .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
-            string countries = names.Count switch
-            {
-                0 => "",
-                1 => names[0],
-                2 => $"{names[0]} and {names[1]}",
-                3 => $"{names[0]}, {names[1]} and {names[2]}",
-                _ => $"{names[0]}, {names[1]}, {names[2]} and {names.Count - 3} more",
-            };
-            string from = RandomFrom == RandomSource.World
-                ? countries.Length == 0 ? "Worldwide stations" : countries
-                : $"Saved stations ({(RandomStars == 0 ? "any" : StarScale.AtLeast(RandomStars))})" + (countries.Length == 0 ? "" : $" in {countries}");
-            return $"Random: {from}\nRight click for menu.";
-        }
-    }
+    public string RandomToolTip =>
+        $"Random: {RandomWords.From(RandomFrom == RandomSource.World, RandomStars, RandomCountries.Select(c => CountryName(c.ToUpperInvariant(), null)), RandomLanguages)}\nRight click for menu.";
 
     /// <summary>The volume bars' tooltip: a double-click mutes the radio, and while it's muted, a click unmutes it.</summary>
     public string VolumeToolTip => Player.IsMuted ? "Click to unmute" : "Volume\nDouble click to mute";
