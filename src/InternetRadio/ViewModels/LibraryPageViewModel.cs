@@ -14,15 +14,15 @@ using Microsoft.Win32;
 
 namespace InternetRadio.ViewModels;
 
-/// <summary>Library views: all stations, favorites, recent, most played and user lists.</summary>
+/// <summary>Library views: saved stations, recently played, most played and user lists.</summary>
 public sealed class LibraryPageViewModel : ObservableObject
 {
     private const string AnyCountry = "All countries";
     private const string AnyGenre = "All genres";
-    // The Library box, here and on Song history
-    internal const string AnyLibrary = "Added or not";
-    internal const string AddedOption = "Added";
-    internal const string NotAddedOption = "Not added";
+    // The Saved box, here and on Song history
+    internal const string AnyLibrary = "Saved or not";
+    internal const string AddedOption = "Saved";
+    internal const string NotAddedOption = "Not saved";
 
     private readonly App _app;
     private readonly LibraryService _library;
@@ -30,7 +30,7 @@ public sealed class LibraryPageViewModel : ObservableObject
     private readonly DispatcherTimer _searchTimer;
     private readonly DispatcherTimer _refreshTimer;
     private ListCollectionView? _view;
-    private SectionKind _section = SectionKind.AllStations;
+    private SectionKind _section = SectionKind.Saved;
     private StationList? _list;
     private string _searchText = "";
     private string[] _terms = Array.Empty<string>();
@@ -77,16 +77,19 @@ public sealed class LibraryPageViewModel : ObservableObject
         };
 
         _library.ListsChanged += (_, _) => { if (_section == SectionKind.List) ScheduleRefresh(); };
-        _library.FavoriteChanged += (_, _) => { if (_section == SectionKind.Favorites) ScheduleRefresh(); };
-        _library.StationsChanged += (_, _) => { if (_section != SectionKind.AllStations) ScheduleRefresh(); else UpdateCount(); };
+        _library.StationsChanged += (_, _) => { if (_section != SectionKind.Saved) ScheduleRefresh(); else UpdateCount(); };
         _player.StationChanged += (_, _) => { if (ShowsLibrary) ScheduleRefresh(); };
         _library.PlaysChanged += (_, _) => { if (ShowsLibrary) ScheduleRefresh(); };
-        app.Presets.Changed += (_, _) => RaisePresets();
+        app.Presets.Changed += (_, _) =>
+        {
+            OnPropertyChanged(nameof(PresetSummary));
+            // Sorted by them, the list is put in order again
+            if (_view?.SortDescriptions.Any(s => s.PropertyName == nameof(Station.PresetOrder)) == true) ScheduleRefresh();
+        };
 
         PlayCommand = new RelayCommand(p => Play(p as Station ?? SelectedStation));
         PlayAllCommand = RelayCommand.From(() => PlayFirst(shuffle: false), () => ItemCount > 0);
         ShuffleCommand = RelayCommand.From(() => PlayFirst(shuffle: true), () => ItemCount > 0);
-        ToggleFavoriteCommand = new RelayCommand(p => ToggleFavorite(Targets(p)));
         AddToListCommand = new RelayCommand(p => { if (p is StationList l) AddToList(l, Targets(null)); });
         AddToNewListCommand = RelayCommand.From(() => AddToNewList(Targets(null)), () => HasSelection);
         RemoveFromListCommand = RelayCommand.From(RemoveFromList, () => IsListSection && HasSelection);
@@ -108,7 +111,6 @@ public sealed class LibraryPageViewModel : ObservableObject
         MoveDownCommand = RelayCommand.From(() => Move(+1), () => IsListSection && SelectedStation != null && !HasSearch && !IsColumnSorted);
         ClearFiltersCommand = RelayCommand.From(ClearFilters);
         GoDiscoverCommand = RelayCommand.From(() => _app.MainViewModel?.Navigate(SectionKind.Discover));
-        SetPresetCommand = new RelayCommand(p => { if (p is int number) SetPreset(number); });
     }
 
     // ------------------------------------------------------------------ bindable state
@@ -122,11 +124,10 @@ public sealed class LibraryPageViewModel : ObservableObject
 
     public string Title => _section switch
     {
-        SectionKind.Favorites => "Favorites",
         SectionKind.Recent => "Recently played",
         SectionKind.MostPlayed => "Most played",
         SectionKind.List => _list?.Name ?? "List",
-        _ => "All stations",
+        _ => "Saved stations",
     };
 
     public string Subtitle
@@ -138,7 +139,6 @@ public sealed class LibraryPageViewModel : ObservableObject
             return _section switch
             {
                 SectionKind.List => $"{count} · double-click to play, use ↑ ↓ to reorder",
-                SectionKind.Favorites => $"{count} · tap ☆ on any station to add it here",
                 _ => $"{count} · double-click a station to play it",
             };
         }
@@ -146,28 +146,26 @@ public sealed class LibraryPageViewModel : ObservableObject
 
     public string EmptyTitle => HasSearch || HasFilters ? "No stations match" : _section switch
     {
-        SectionKind.Favorites => "No favorites yet",
         SectionKind.Recent or SectionKind.MostPlayed => "Nothing played yet",
         SectionKind.List => "This list is empty",
-        _ => "Your library is empty",
+        _ => "No saved stations yet",
     };
 
     public string EmptyText => HasSearch || HasFilters ? "Try a different search or clear the filters." : _section switch
     {
-        SectionKind.Favorites => "Click the star next to a station to make it a favorite.",
         SectionKind.Recent or SectionKind.MostPlayed => "Stations you listen to will appear here.",
         SectionKind.List => "Drag stations onto this list in the sidebar, or right-click a station and choose \"Add to list\".",
-        _ => "Find stations in Discover and add them here — or import a playlist.",
+        _ => "Find stations in Discover and save them with +, press the radio symbol while one plays, or import a playlist.",
     };
 
     public bool IsListSection => _section == SectionKind.List;
-    public bool IsFavoritesSection => _section == SectionKind.Favorites;
+    public bool IsSavedSection => _section == SectionKind.Saved;
 
-    /// <summary>Recently played or Most played: they also show stations that aren't in the library, with a Library column.</summary>
+    /// <summary>Recently played or Most played: they also show stations that aren't saved, with a Saved column.</summary>
     public bool ShowsLibrary => _section is SectionKind.Recent or SectionKind.MostPlayed;
 
-    /// <summary>The pages whose stations can go on the radio's preset buttons.</summary>
-    public bool ShowsPresets => IsFavoritesSection || ShowsLibrary;
+    /// <summary>The pages whose stations can go on the radio's presets.</summary>
+    public bool ShowsPresets => IsSavedSection || ShowsLibrary;
 
     /// <summary>On Recently played and Most played, what a column sort falls back on: the page's own order.</summary>
     public string? SortTieBreak => _section switch
@@ -180,7 +178,6 @@ public sealed class LibraryPageViewModel : ObservableObject
     /// <summary>The page's name, for remembering how its list is sorted (lists each have their own).</summary>
     public string SortKey => _section switch
     {
-        SectionKind.Favorites => "favorites",
         SectionKind.Recent => "recently-played",
         SectionKind.MostPlayed => "most-played",
         SectionKind.List => ListSortKey(_list?.Id ?? ""),
@@ -194,7 +191,7 @@ public sealed class LibraryPageViewModel : ObservableObject
     {
         SectionKind.Recent => ByLastPlayed,
         SectionKind.MostPlayed => ByPlays,
-        SectionKind.AllStations or SectionKind.Favorites => ByName,
+        SectionKind.Saved => ByName,
         _ => null,
     };
 
@@ -211,35 +208,10 @@ public sealed class LibraryPageViewModel : ObservableObject
     public string ForgetHeader => _section == SectionKind.MostPlayed ? "Remove from Most played" : "Remove from Recently played";
     public string ClearPlaysHeader => _section == SectionKind.MostPlayed ? "Clear Most played…" : "Clear Recently played…";
 
-    /// <summary>
-    /// The radio's preset buttons, for the menu of the station picked on the Favorites page: the station on each, and
-    /// a tick on the ones that hold this station. A station goes on one button at a time, so while it's on one, the
-    /// others can't be picked (the ticked one takes it off).
-    /// </summary>
-    public IReadOnlyList<PresetChoice> PresetChoices
-    {
-        get
-        {
-            bool onOne = _app.Presets.ButtonOf(_selectedStation?.Id) > 0;
-            return Enumerable.Range(1, _app.Presets.ShownCount).Select(n =>
-            {
-                var on = _app.Presets.StationAt(n);
-                bool holdsIt = on != null && on.Id == _selectedStation?.Id;
-                return new PresetChoice(n, n < 10 ? $"Button _{n}" : $"Button {n}", on?.Name ?? "Empty", holdsIt, holdsIt || !onOne);
-            }).ToList();
-        }
-    }
+    /// <summary>The radio's preset the station picked is on, for its menu: "2", or nothing (one that's hidden too).</summary>
+    public string PresetSummary => _app.Presets.ButtonOf(_selectedStation?.Id) is var number and > 0 ? $"{number}" : "";
 
-    /// <summary>The preset buttons the station picked is on, for its menu: "2", "1, 4", or nothing (the hidden second row's too).</summary>
-    public string PresetSummary => string.Join(", ", Enumerable.Range(1, StationPresetsService.Count)
-        .Where(n => _selectedStation != null && _app.Presets.StationAt(n)?.Id == _selectedStation.Id));
-
-    private void RaisePresets()
-    {
-        OnPropertyChanged(nameof(PresetChoices));
-        OnPropertyChanged(nameof(PresetSummary));
-    }
-    public bool CanDiscover => _section == SectionKind.AllStations && !HasSearch && !HasFilters;
+    public bool CanDiscover => _section == SectionKind.Saved && !HasSearch && !HasFilters;
     public int ItemCount { get => _itemCount; private set { if (Set(ref _itemCount, value)) RaiseHeader(); } }
     public bool HasSearch => _terms.Length > 0;
     public bool HasFilters => _selectedCountry != AnyCountry || _selectedGenre != AnyGenre || _selectedLibrary != AnyLibrary;
@@ -280,7 +252,7 @@ public sealed class LibraryPageViewModel : ObservableObject
         }
     }
 
-    /// <summary>Recently played and Most played: the stations in the library, the ones that aren't, or both.</summary>
+    /// <summary>Recently played and Most played: the saved stations, the ones that aren't, or both.</summary>
     public string SelectedLibrary
     {
         get => _selectedLibrary;
@@ -297,7 +269,7 @@ public sealed class LibraryPageViewModel : ObservableObject
         get => _selectedStation;
         set
         {
-            if (Set(ref _selectedStation, value)) RaisePresets();
+            if (Set(ref _selectedStation, value)) OnPropertyChanged(nameof(PresetSummary));
         }
     }
 
@@ -315,7 +287,6 @@ public sealed class LibraryPageViewModel : ObservableObject
     public ICommand PlayCommand { get; }
     public ICommand PlayAllCommand { get; }
     public ICommand ShuffleCommand { get; }
-    public ICommand ToggleFavoriteCommand { get; }
     public ICommand AddToListCommand { get; }
     public ICommand AddToNewListCommand { get; }
     public ICommand RemoveFromListCommand { get; }
@@ -336,7 +307,6 @@ public sealed class LibraryPageViewModel : ObservableObject
     public ICommand MoveDownCommand { get; }
     public ICommand ClearFiltersCommand { get; }
     public ICommand GoDiscoverCommand { get; }
-    public ICommand SetPresetCommand { get; }
 
     // ------------------------------------------------------------------ view building
 
@@ -354,7 +324,7 @@ public sealed class LibraryPageViewModel : ObservableObject
         OnPropertyChanged(nameof(PageOrder));
         BuildView(keepSelection: false);
         OnPropertyChanged(nameof(IsListSection));
-        OnPropertyChanged(nameof(IsFavoritesSection));
+        OnPropertyChanged(nameof(IsSavedSection));
         OnPropertyChanged(nameof(ShowsLibrary));
         OnPropertyChanged(nameof(ShowsPresets));
         OnPropertyChanged(nameof(SortTieBreak));
@@ -398,7 +368,6 @@ public sealed class LibraryPageViewModel : ObservableObject
     {
         var relevant = stations.Where(s => _section switch
         {
-            SectionKind.Favorites => s.IsFavorite,
             SectionKind.Recent => s.LastPlayed != null,
             SectionKind.MostPlayed => s.PlayCount > 0,
             _ => true,
@@ -442,7 +411,6 @@ public sealed class LibraryPageViewModel : ObservableObject
         var s = (Station)o;
         switch (_section)
         {
-            case SectionKind.Favorites when !s.IsFavorite:
             case SectionKind.Recent when s.LastPlayed == null:
             case SectionKind.MostPlayed when s.PlayCount == 0:
                 return false;
@@ -510,14 +478,6 @@ public sealed class LibraryPageViewModel : ObservableObject
         _player.Play(stations[0], stations);
     }
 
-    private void ToggleFavorite(IList<Station> stations)
-    {
-        if (stations.Count == 0) return;
-        bool makeFavorite = stations.Any(s => !s.IsFavorite);
-        // A station that isn't in the library joins it to be a favorite
-        foreach (var s in makeFavorite ? _library.Adopt(stations) : stations) s.IsFavorite = makeFavorite;
-    }
-
     private void AddToList(StationList list, IList<Station> stations)
     {
         if (stations.Count == 0) return;
@@ -533,24 +493,6 @@ public sealed class LibraryPageViewModel : ObservableObject
         _library.AddToList(list, _library.Adopt(stations));
     }
 
-    /// <summary>
-    /// Puts the station picked on a preset button, in place of the one there before. On a button that holds it
-    /// already, it takes it off.
-    /// </summary>
-    private void SetPreset(int number)
-    {
-        var station = SelectedStation;
-        if (station == null) return;
-        bool holdsIt = _app.Presets.StationAt(number)?.Id == station.Id;
-        if (holdsIt)
-        {
-            _app.Presets.Set(number, null);
-            return;
-        }
-        // One that isn't in the library joins it, as a preset button holds a station of the library
-        if (_library.Adopt(new[] { station }).FirstOrDefault() is { } saved) _app.Presets.Set(number, saved);
-    }
-
     private void RemoveFromList()
     {
         if (_list == null) return;
@@ -562,14 +504,15 @@ public sealed class LibraryPageViewModel : ObservableObject
         var saved = stations.Where(s => s.InLibrary).ToList();
         if (saved.Count == 0) return;
         var what = saved.Count == 1 ? $"\"{saved[0].Name}\"" : $"{saved.Count:N0} stations";
-        string played = saved.Any(s => s.LastPlayed != null || s.PlayCount > 0) ? " The ones you've played stay in Recently played." : "";
-        if (!Dialogs.Confirm($"Remove {what} from your library?\n\nThey will also be removed from your lists.{played}", "Remove stations")) return;
+        string played = saved.Any(s => s.LastPlayed != null || s.PlayCount > 0) ? (saved.Count == 1 ? " It stays in Recently played." : " The ones you've played stay in Recently played.") : "";
+        string from = saved.Any(s => s.Preset > 0) ? "your lists and the radio's presets" : "your lists";
+        if (!Dialogs.Confirm($"Remove {what} from your saved stations?\n\n{(saved.Count == 1 ? "It" : "They")} will also be removed from {from}.{played}", "Remove stations")) return;
         _library.RemoveStations(saved);
     }
 
     private void ClearPlays()
     {
-        if (!Dialogs.Confirm("Forget every station you've played?\n\nRecently played and Most played will both be empty. The stations in your library stay in it.",
+        if (!Dialogs.Confirm("Forget every station you've played?\n\nRecently played and Most played will both be empty. Your saved stations stay.",
                 ClearPlaysHeader.TrimEnd('…'))) return;
         _library.ClearPlays();
     }
@@ -591,7 +534,7 @@ public sealed class LibraryPageViewModel : ObservableObject
         var existing = _library.FindExisting(null, created.StreamUrl);
         if (existing != null)
         {
-            Dialogs.Info($"That stream is already in your library as \"{existing.Name}\".");
+            Dialogs.Info($"That stream is saved already, as \"{existing.Name}\".");
             return;
         }
         _library.AddStations(new[] { created }, _section == SectionKind.List ? _list : null);
@@ -616,7 +559,7 @@ public sealed class LibraryPageViewModel : ObservableObject
             }
             var target = _section == SectionKind.List ? _list : null;
             int added = _library.AddStations(result.Stations, target);
-            Dialogs.Info($"Imported {added:N0} new stations" + (added < result.Stations.Count ? $" ({result.Stations.Count - added:N0} were already in your library)." : "."));
+            Dialogs.Info($"Imported {added:N0} new stations" + (added < result.Stations.Count ? $" ({result.Stations.Count - added:N0} were saved already)." : "."));
         }
         catch (Exception ex)
         {
@@ -698,12 +641,6 @@ public sealed class LibraryPageViewModel : ObservableObject
         return new string(title.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
     }
 }
-
-/// <summary>
-/// A preset button in the Favorites page's menu: its number, its text, the name of the station on it (or "Empty"), and
-/// whether it holds the station picked.
-/// </summary>
-public sealed record PresetChoice(int Number, string Header, string Station, bool IsChecked, bool IsEnabled);
 
 internal static class ComparerExtensions
 {

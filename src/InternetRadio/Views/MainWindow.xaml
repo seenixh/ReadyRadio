@@ -82,7 +82,7 @@
         <KeyBinding Key="M" Modifiers="Control" Command="{Binding ToggleMuteCommand}" />
         <KeyBinding Key="W" Modifiers="Control" Command="{Binding ToggleWidgetCommand}" />
         <KeyBinding Key="F11" Command="{Binding ShowVisualizerCommand}" />
-        <KeyBinding Key="D" Modifiers="Control" Command="{Binding ToggleFavoriteCurrentCommand}" />
+        <KeyBinding Key="D" Modifiers="Control" Command="{Binding ToggleSavedCurrentCommand}" />
         <KeyBinding Key="R" Modifiers="Control" Command="{Binding ToggleRecordCommand}" />
         <KeyBinding Key="L" Modifiers="Control" Command="{Binding ToggleLikeCommand}" />
     </Window.InputBindings>
@@ -300,22 +300,21 @@
                         </Grid.ContextMenu>
                     </Grid>
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                        <TextBlock FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                   Text="{Binding Player.CurrentStation.Name, FallbackValue='Nothing playing', TargetNullValue='Nothing playing'}" />
-                        <!-- The song, with its rating beside it (the text gives way when it's long) -->
-                        <Grid HorizontalAlignment="Left" Margin="0,1,0,0"
-                              Visibility="{Binding Art.SongText, Converter={StaticResource NullToVis}}">
+                        <!-- The station, with its rating beside it (the name gives way when it's long) -->
+                        <Grid HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding Art.SongText}" TextTrimming="CharacterEllipsis"
-                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                       ToolTip="{Binding Art.SongText}" />
-                            <controls:StarRating x:Name="SongRating" Grid.Column="1" Margin="10,0,0,0" StarSize="13" VerticalAlignment="Center"
-                                                 Value="{Binding Ratings.CurrentRating}" AutomationProperties.Name="Rate this song"
-                                                 Visibility="{Binding Ratings.CanRateCurrent, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                       Text="{Binding Player.CurrentStation.Name, FallbackValue='Nothing playing', TargetNullValue='Nothing playing'}" />
+                            <controls:StarRating x:Name="StationRating" Grid.Column="1" Margin="10,1,0,0" StarSize="13" VerticalAlignment="Center"
+                                                 Value="{Binding StationStars}" AutomationProperties.Name="Rate this station" Tip="Rate this station"
+                                                 Visibility="{Binding CanRateStation, Converter={StaticResource BoolToVis}}" />
                         </Grid>
+                        <TextBlock Text="{Binding Art.SongText}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" ToolTip="{Binding Art.SongText}"
+                                   Visibility="{Binding Art.SongText, Converter={StaticResource NullToVis}}" />
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                             <Ellipse x:Name="StateDot" Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center" Fill="Gray" />
                             <TextBlock Text="{Binding Player.StatusText}" FontSize="12" TextTrimming="CharacterEllipsis"
@@ -353,9 +352,12 @@
 
                 <!-- Extras -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Style="{StaticResource IconButton}" Command="{Binding ToggleFavoriteCurrentCommand}"
-                            Content="{Binding IsCurrentFavorite, Converter={StaticResource FavGlyph}}" ToolTip="{Binding FavoriteTip}"
-                            AutomationProperties.Name="{Binding FavoriteTip}" />
+                    <!-- As on the radio: a click saves the station, and a right-click removes it -->
+                    <Button x:Name="SaveButton" Style="{StaticResource IconButton}" Command="{Binding SaveCurrentCommand}" ContextMenuOpening="SaveButton_RightClick"
+                            ToolTip="{Binding IsCurrentSaved, Converter={StaticResource SaveCurrentTip}}"
+                            AutomationProperties.Name="{Binding IsCurrentSaved, Converter={StaticResource SaveStationName}}">
+                        <controls:FavoriteIcon Width="18" Height="18" IsAdded="{Binding IsCurrentSaved, Mode=OneWay}" />
+                    </Button>
 
                     <Button x:Name="LikeButton" Style="{StaticResource IconButton}" Command="{Binding ToggleLikeCommand}"
                             Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"

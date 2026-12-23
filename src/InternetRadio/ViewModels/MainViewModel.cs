@@ -8,7 +8,7 @@ using InternetRadio.Views;
 
 namespace InternetRadio.ViewModels;
 
-public enum SectionKind { Discover, Weather, AllStations, Favorites, Recent, MostPlayed, List, History, Recordings, Timers, Settings, Map, Music, Liked, Local }
+public enum SectionKind { Discover, Weather, Saved, Recent, MostPlayed, List, History, Recordings, Timers, Settings, Map, Music, Liked, Local }
 
 public sealed class NavItem : ObservableObject
 {
@@ -102,6 +102,8 @@ public sealed class TabGroup : ObservableObject
     public void ApplyOrder(List<string>? order)
     {
         if (order == null || order.Count == 0) return;
+        // Saved stations was called All stations before 1.9.8
+        order = order.Select(name => name == "AllStations" ? nameof(SectionKind.Saved) : name).ToList();
         var sorted = Tabs.OrderBy(t => order.IndexOf(t.Kind.ToString()) is var i and >= 0 ? i : int.MaxValue).ToList();
         for (int i = 0; i < sorted.Count; i++)
         {
@@ -132,7 +134,7 @@ public sealed class MainViewModel : ObservableObject
 
         // Pages that share a sidebar item, as tabs (in the order the user dragged them into)
         StationsTabs = new TabGroup("stations",
-            new PageTab(SectionKind.AllStations, "All stations"),
+            new PageTab(SectionKind.Saved, "Saved stations"),
             new PageTab(SectionKind.Local, "Local stations"));
         HistoryTabs = new TabGroup("history",
             new PageTab(SectionKind.History, "Song history"),
@@ -150,11 +152,10 @@ public sealed class MainViewModel : ObservableObject
         NavItems = new ObservableCollection<NavItem>
         {
             new(SectionKind.Discover, "Discover", "\uE774"),
-            new(SectionKind.AllStations, "Stations", "\uE8F1") { Group = StationsTabs },
+            new(SectionKind.Saved, "Stations", "\uE8F1") { Group = StationsTabs },
             new(SectionKind.Weather, "Local weather", "\uE753"),
             new(SectionKind.Map, "World map", "\uE909"),
             new(SectionKind.Music, "My music", "\uEC4F"),
-            new(SectionKind.Favorites, "Favorites", "\uE734"),
             new(SectionKind.Liked, "Liked songs", "\uEB51"),
             new(SectionKind.History, "History", "\uE823") { Group = HistoryTabs },
             new(SectionKind.Recordings, "Recordings", "\uE7C8"),
@@ -178,8 +179,9 @@ public sealed class MainViewModel : ObservableObject
         NextCommand = RelayCommand.From(() => Player.Next());
         PreviousCommand = RelayCommand.From(() => Player.Previous());
         ToggleMuteCommand = RelayCommand.From(() => Player.IsMuted = !Player.IsMuted);
-        // Songs from My music aren't stations: they can't be favorites or recorded
-        ToggleFavoriteCurrentCommand = RelayCommand.From(ToggleFavoriteCurrent, () => Player.CurrentStation is { IsLocal: false });
+        // Songs from My music aren't stations: they can't be saved or recorded
+        SaveCurrentCommand = RelayCommand.From(SaveCurrent, () => CanRateStation);
+        ToggleSavedCurrentCommand = RelayCommand.From(() => { if (IsCurrentSaved) RemoveCurrent(); else SaveCurrent(); }, () => CanRateStation);
         ToggleRecordCommand = new AsyncRelayCommand(_ => ToggleRecordAsync(), _ => Player.CurrentStation is { IsLocal: false } || Recorder.IsRecording);
         FindCoverCommand = RelayCommand.From(() => Art.FindAnother(), () => Art.CanFindAnother);
         ToggleLikeCommand = RelayCommand.From(() => app.Liked.ToggleCurrent(), () => app.Liked.CanLikeCurrent);
@@ -215,7 +217,8 @@ public sealed class MainViewModel : ObservableObject
         MusicPage.PropertyChanged += OnPageSelectionChanged;
 
         Library.Stations.CollectionChanged += (_, _) => ScheduleCounts();
-        Library.FavoriteChanged += (_, _) => ScheduleCounts();
+        Library.StationsChanged += (_, _) => RaiseCurrent();
+        app.StationRatings.Changed += (_, _) => RaiseCurrent();
         Library.History.CollectionChanged += (_, _) => ScheduleCounts();
         Library.PlaysChanged += (_, _) => ScheduleCounts();
         Player.StationChanged += (_, _) => ScheduleCounts();
@@ -233,13 +236,12 @@ public sealed class MainViewModel : ObservableObject
     public PlayerService Player { get; }
     public AlbumArtService Art => _app.AlbumArt;
     public LikedSongsService Liked => _app.Liked;
-    public SongRatingsService Ratings => _app.Ratings;
     public LibraryService Library { get; }
     public StreamRecorder Recorder { get; }
     public SleepTimerService SleepTimer { get; }
     public ObservableCollection<NavItem> NavItems { get; }
 
-    /// <summary>All stations and Local stations, as tabs of "Stations".</summary>
+    /// <summary>Saved stations and Local stations, as tabs of "Stations".</summary>
     public TabGroup StationsTabs { get; }
 
     /// <summary>Song history, Recently played and Most played, as tabs of "History".</summary>
@@ -278,7 +280,10 @@ public sealed class MainViewModel : ObservableObject
     public ICommand NextCommand { get; }
     public ICommand PreviousCommand { get; }
     public ICommand ToggleMuteCommand { get; }
-    public ICommand ToggleFavoriteCurrentCommand { get; }
+    /// <summary>Saves the station that's playing.</summary>
+    public ICommand SaveCurrentCommand { get; }
+    /// <summary>Ctrl+D: saves the station that's playing, or removes it from the saved ones.</summary>
+    public ICommand ToggleSavedCurrentCommand { get; }
     public ICommand ToggleRecordCommand { get; }
     public ICommand ToggleWidgetCommand { get; }
 
@@ -310,14 +315,18 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(IsWidgetMode));
     }
 
-    /// <summary>The playing station is in the library and marked as a favorite.</summary>
-    public bool IsCurrentFavorite => Player.CurrentStation is { } s && Library.IsInLibrary(s) && s.IsFavorite;
+    /// <summary>The playing station is one of the saved stations.</summary>
+    public bool IsCurrentSaved => Player.CurrentStation is { IsLocal: false } s && Library.FindExisting(s.RadioBrowserId, s.StreamUrl) != null;
 
-    public bool IsCurrentInLibrary => Library.IsInLibrary(Player.CurrentStation);
+    /// <summary>A station is playing (or was last), not a song from My music: it can be saved and rated.</summary>
+    public bool CanRateStation => Player.CurrentStation is { IsLocal: false };
 
-    public string FavoriteTip => Player.CurrentStation == null ? "Favorite"
-        : !IsCurrentInLibrary ? "Save this station to your library as a favorite"
-        : IsCurrentFavorite ? "Remove from favorites" : "Add to favorites";
+    /// <summary>The playing station's stars. Giving some to one that isn't saved saves it.</summary>
+    public double StationStars
+    {
+        get => CanRateStation ? Player.CurrentStation!.Rating : 0;
+        set { if (CanRateStation) Player.CurrentStation!.Rating = value; }
+    }
 
     public NavItem? SelectedNav
     {
@@ -500,48 +509,27 @@ public sealed class MainViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(PlayerService.CurrentStation))
         {
-            RaiseFavorite();
-            if (Player.CurrentStation != null)
-            {
-                Player.CurrentStation.PropertyChanged -= OnCurrentStationChanged;
-                Player.CurrentStation.PropertyChanged += OnCurrentStationChanged;
-            }
+            RaiseCurrent();
         }
     }
 
-    private void OnCurrentStationChanged(object? sender, PropertyChangedEventArgs e)
+    /// <summary>The station playing, whether it's saved or its stars changed.</summary>
+    private void RaiseCurrent()
     {
-        if (!ReferenceEquals(sender, Player.CurrentStation) && sender is Station old)
-        {
-            old.PropertyChanged -= OnCurrentStationChanged;
-            return;
-        }
-        if (e.PropertyName is nameof(Station.IsFavorite) or nameof(Station.InLibrary)) RaiseFavorite();
+        OnPropertyChanged(nameof(IsCurrentSaved));
+        OnPropertyChanged(nameof(CanRateStation));
+        OnPropertyChanged(nameof(StationStars));
     }
 
-    private void RaiseFavorite()
+    private void SaveCurrent()
     {
-        OnPropertyChanged(nameof(IsCurrentFavorite));
-        OnPropertyChanged(nameof(IsCurrentInLibrary));
-        OnPropertyChanged(nameof(FavoriteTip));
+        if (Player.CurrentStation is { IsLocal: false } station) _app.SaveStation(station);
     }
 
-    private void ToggleFavoriteCurrent()
+    /// <summary>Removes the station that's playing from the saved ones (it plays on).</summary>
+    public void RemoveCurrent()
     {
-        var station = Player.CurrentStation;
-        if (station == null || station.IsLocal) return;
-        if (!Library.IsInLibrary(station))
-        {
-            var saved = Library.AddOrGet(station);
-            saved.IsFavorite = true;
-            Player.ReplaceCurrentStation(saved);
-            DiscoverPage.RefreshLibraryMarks();
-        }
-        else
-        {
-            station.IsFavorite = !station.IsFavorite;
-        }
-        RaiseFavorite();
+        if (Player.CurrentStation is { IsLocal: false } station) _app.RemoveSavedStation(station);
     }
 
     private async Task ToggleRecordAsync()
@@ -573,10 +561,10 @@ public sealed class MainViewModel : ObservableObject
 
     private void DeleteList(StationList list)
     {
-        if (!Dialogs.Confirm($"Delete the list \"{list.Name}\"?\n\nThe stations stay in your library.", "Delete list")) return;
+        if (!Dialogs.Confirm($"Delete the list \"{list.Name}\"?\n\nIts stations stay in Saved stations.", "Delete list")) return;
         bool wasSelected = SelectedList == list;
         Library.DeleteList(list);
-        if (wasSelected) Navigate(SectionKind.AllStations);
+        if (wasSelected) Navigate(SectionKind.Saved);
     }
 
     // ------------------------------------------------------------------ counts
@@ -594,10 +582,9 @@ public sealed class MainViewModel : ObservableObject
 
     private void UpdateCounts()
     {
-        int fav = 0, recent = 0, most = 0;
+        int recent = 0, most = 0;
         foreach (var s in Library.Stations)
         {
-            if (s.IsFavorite) fav++;
             if (s.LastPlayed != null) recent++;
             if (s.PlayCount > 0) most++;
         }
@@ -609,8 +596,7 @@ public sealed class MainViewModel : ObservableObject
         }
         int? CountOf(SectionKind kind) => kind switch
         {
-            SectionKind.AllStations => Library.Stations.Count,
-            SectionKind.Favorites => fav,
+            SectionKind.Saved => Library.Stations.Count,
             SectionKind.Recent => recent,
             SectionKind.MostPlayed => most,
             SectionKind.History => Library.History.Count,

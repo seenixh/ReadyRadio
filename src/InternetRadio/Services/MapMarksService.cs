@@ -105,11 +105,11 @@ public sealed class MapMarksService
         Saved();
     }
 
-    /// <summary>"12 clicked (11%) · 98 not clicked yet (89%) · 110 of your stations on the map" (the three parts joined by <paramref name="separator"/>).</summary>
+    /// <summary>"12 clicked (11%) · 98 not clicked yet (89%) · 110 of your saved stations on the map" (the three parts joined by <paramref name="separator"/>).</summary>
     public string CountText(IReadOnlyList<MapStation> all, bool everyStation, string separator = " · ")
     {
         int total = all.Count, clicked = HasAny ? all.Count(IsMarked) : 0, left = total - clicked;
-        string what = everyStation ? "stations on the map" : "of your stations on the map";
+        string what = everyStation ? "stations on the map" : "of your saved stations on the map";
         return $"{clicked:N0} clicked ({Percent(clicked, total)}){separator}{left:N0} not clicked yet ({Percent(left, total)}){separator}{total:N0} {what}";
     }
 

@@ -2186,14 +2186,14 @@ public sealed class BrushedPlate : FrameworkElement
     /// <summary>
     /// Two feet under a piece, like the vintage radio's: dark blocks rounded at the bottom, set in from each side,
     /// showing <see cref="FootDrop"/> below the piece. Under wood they're the vintage cabinet's dark brown, under metal
-    /// or carbon fiber near black.
+    /// or carbon fiber near black, unless they're given a color.
     /// </summary>
-    private static void DrawFeet(DrawingContext dc, Rect piece)
+    internal static void DrawFeet(DrawingContext dc, Rect piece, Brush? color = null)
     {
         const double width = 56, inset = 70, hidden = 8;
-        Brush fill = PanelFinish.Current is { Kind: FinishKind.Wood }
+        Brush fill = color ?? (PanelFinish.Current is { Kind: FinishKind.Wood }
             ? VuMeterDeck.Brush(Color.FromRgb(0x1E, 0x10, 0x09))
-            : VuMeterDeck.Vertical(Color.FromRgb(0x1E, 0x1E, 0x22), Color.FromRgb(0x08, 0x08, 0x0A));
+            : VuMeterDeck.Vertical(Color.FromRgb(0x1E, 0x1E, 0x22), Color.FromRgb(0x08, 0x08, 0x0A)));
         foreach (double left in new[] { piece.Left + inset, piece.Right - inset - width })
             dc.DrawRoundedRectangle(fill, null, new Rect(left, piece.Bottom - hidden, width, hidden + FootDrop), 6, 6);
     }

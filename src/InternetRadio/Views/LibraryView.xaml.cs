@@ -21,17 +21,36 @@ public partial class LibraryView : UserControl
         {
             if (e.OldValue is LibraryPageViewModel old) old.PropertyChanged -= OnVmChanged;
             if (e.NewValue is LibraryPageViewModel vm) vm.PropertyChanged += OnVmChanged;
-            ShowLibraryColumn();
+            ShowPageColumns();
         };
     }
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(LibraryPageViewModel.ShowsLibrary)) ShowLibraryColumn();
+        if (e.PropertyName is nameof(LibraryPageViewModel.ShowsLibrary) or nameof(LibraryPageViewModel.IsSavedSection)) ShowPageColumns();
     }
 
-    /// <summary>The Library column shows on Recently played and Most played, the pages with stations that aren't in the library.</summary>
-    private void ShowLibraryColumn() => ColumnMemory.SetOffered(LibraryColumn, Vm?.ShowsLibrary == true);
+    /// <summary>
+    /// The Saved column shows on Recently played and Most played, the pages with stations that aren't saved, and the
+    /// Preset column on Saved stations.
+    /// </summary>
+    private void ShowPageColumns()
+    {
+        ColumnMemory.SetOffered(SavedColumn, Vm?.ShowsLibrary == true);
+        ColumnMemory.SetOffered(PresetColumn, Vm?.IsSavedSection == true);
+    }
+
+    /// <summary>A station's number in the Preset column (or its dash): the window to give it one, move it or take it off.</summary>
+    private void Preset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: Station station } number) PresetNumbers.Open(station, number);
+    }
+
+    private void PresetMenu_Click(object sender, RoutedEventArgs e)
+    {
+        // Once the menu has closed, which would close the window too
+        if (Vm?.SelectedStation is { } station) Dispatcher.InvokeAsync(() => PresetNumbers.Open(station, null), System.Windows.Threading.DispatcherPriority.Background);
+    }
 
     private LibraryPageViewModel? Vm => DataContext as LibraryPageViewModel;
 

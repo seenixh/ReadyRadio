@@ -5,20 +5,21 @@ using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using InternetRadio.Services;
 
 namespace InternetRadio.Controls;
 
 /// <summary>
-/// Five stars for rating a song or station (0 = not rated, up to 5). Clicking a star gives that many whole stars;
+/// Three stars for rating a station (0 = not rated, up to 3). Clicking a star gives that many whole stars;
 /// with partial stars turned on in Settings, each star is split into four instead: clicking the left quarter of a star
 /// gives a quarter star, the middle a half, and so on. The stars fill in to show it as the mouse moves over them, and
 /// clicking the rating it already has clears it. A rating given in quarters still shows in quarters when partial
-/// stars are off. Screen readers and UI Automation see it as a slider from 0 to 5.
+/// stars are off. Screen readers and UI Automation see it as a slider from 0 to 3.
 /// </summary>
 public sealed class StarRating : FrameworkElement
 {
-    public const double Stars = 5;
-    public const double Step = 0.25;
+    public const double Stars = StarScale.Most;
+    public const double Step = StarScale.Step;
 
     /// <summary>Whether a click can give part of a star (¼, ½, ¾), or only whole stars. The "partial stars" setting.</summary>
     public static bool AllowPartial { get; set; }
@@ -48,6 +49,7 @@ public sealed class StarRating : FrameworkElement
         new FrameworkPropertyMetadata(Frozen(Color.FromArgb(0x99, 0x80, 0x80, 0x80)), FrameworkPropertyMetadataOptions.AffectsRender));
 
     private readonly ToolTip _tip = new();
+    private string? _fixedTip;
     private double? _hover;
     private Geometry? _star;
     private double _starFor;
@@ -63,10 +65,14 @@ public sealed class StarRating : FrameworkElement
         UpdateTip();
     }
 
-    /// <summary>What's being rated, for the tooltip: "song" or "station".</summary>
-    public string Subject { get; set; } = "song";
+    /// <summary>What the tooltip always says, in place of the rating and what a click does (the radio's stars).</summary>
+    public string? Tip
+    {
+        get => _fixedTip;
+        set { _fixedTip = value; UpdateTip(); }
+    }
 
-    /// <summary>The rating: 0 (none) to 5 stars, in quarter steps.</summary>
+    /// <summary>The rating: 0 (none) to 3 stars, in quarter steps.</summary>
     public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 
     public double StarSize { get => (double)GetValue(StarSizeProperty); set => SetValue(StarSizeProperty, value); }
@@ -79,11 +85,10 @@ public sealed class StarRating : FrameworkElement
     /// <summary>The outline of the stars, and the empty part.</summary>
     public Brush EmptyBrush { get => (Brush)GetValue(EmptyBrushProperty); set => SetValue(EmptyBrushProperty, value); }
 
-    /// <summary>A rating rounded to the nearest quarter star, between 0 and 5.</summary>
-    public static double Snap(double value) =>
-        double.IsNaN(value) ? 0 : Math.Clamp(Math.Round(value / Step) * Step, 0, Stars);
+    /// <summary>A rating rounded to the nearest quarter star, between 0 and 3.</summary>
+    public static double Snap(double value) => StarScale.Snap(value);
 
-    /// <summary>"3¾ stars", "1 star", "Not rated".</summary>
+    /// <summary>"2¾ stars", "1 star", "Not rated".</summary>
     public static string Describe(double value)
     {
         value = Snap(value);
@@ -229,13 +234,14 @@ public sealed class StarRating : FrameworkElement
 
     private void UpdateTip()
     {
-        if (IsReadOnly) _tip.Content = Describe(Value);
+        if (_fixedTip != null) _tip.Content = _fixedTip;
+        else if (IsReadOnly) _tip.Content = Describe(Value);
         else if (_hover is { } h)
             _tip.Content = Math.Abs(h - Value) < 0.001 ? $"{Describe(h)} · click to clear the rating" : $"Rate it {Describe(h)}";
         else if (Value > 0) _tip.Content = $"{Describe(Value)} · click to change";
         else _tip.Content = AllowPartial
-            ? $"Rate this {Subject}: click a star (the left part of a star for a quarter or half star)"
-            : $"Rate this {Subject}: click a star";
+            ? "Rate this station: click a star (the left part of a star for a quarter or half star)"
+            : "Rate this station: click a star";
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new StarRatingPeer(this);
@@ -247,7 +253,7 @@ public sealed class StarRating : FrameworkElement
         return b;
     }
 
-    /// <summary>A slider from 0 to 5 stars for UI Automation.</summary>
+    /// <summary>A slider from 0 to 3 stars for UI Automation.</summary>
     private sealed class StarRatingPeer : FrameworkElementAutomationPeer, IRangeValueProvider
     {
         public StarRatingPeer(StarRating owner) : base(owner) { }

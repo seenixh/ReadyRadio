@@ -603,7 +603,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         var station = _currentStation
                       ?? Lookup(_settings.Current.LastStationId)
                       ?? _library.Stations.Where(s => s.LastPlayed != null).MaxBy(s => s.LastPlayed)
-                      ?? _library.Stations.FirstOrDefault(s => s.IsFavorite)
+                      ?? _library.TopStation
                       ?? _library.Stations.MinBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase);
         if (station != null) Play(station);
     }

@@ -94,7 +94,7 @@ public static class LogReport
         yield return $"Ready Radio {UpdateService.CurrentText} ({kind}), {RuntimeInformation.FrameworkDescription}";
         yield return WindowsText;
         yield return $"Screen: {SystemParameters.PrimaryScreenWidth:0} x {SystemParameters.PrimaryScreenHeight:0} (at the display's scale)";
-        yield return $"Radio: {s.WidgetStyle}, {(app.IsWidgetMode ? "widget mode" : "app mode")}, screen {s.WidgetScreen}, size {s.WidgetScale:0.##}, " +
+        yield return $"Radio: {s.WidgetStyle}{(app.Presets.OnLcd ? $" LCD with {app.Presets.LcdCount} presets, {s.LcdColor}" : "")}, {(app.IsWidgetMode ? "widget mode" : "app mode")}, screen {s.WidgetScreen}, size {s.WidgetScale:0.##}, " +
                      $"finish {s.PanelFinish}, {s.WidgetFps} frames a second";
         var units = new List<string>();
         if (s.WidgetMap) units.Add(s.WidgetMapVisualizer ? "world map (with the visualizer)" : "world map");
@@ -111,7 +111,7 @@ public static class LogReport
                      $"{(s.InstallUpdatesAutomatically ? "installed by themselves" : "installed when chosen")}";
         yield return $"Starts with Windows: {(s.StartWithWindows ? "yes" : "no")}; closes to the notification area: {(s.CloseToTray ? "yes" : "no")}; " +
                      $"resumes playing: {(s.ResumeOnStartup ? "yes" : "no")}";
-        yield return $"Library: {app.Library.Stations.Count:N0} stations, {app.Library.Stations.Count(x => x.IsFavorite):N0} favorites, " +
+        yield return $"Library: {app.Library.Stations.Count:N0} saved stations, {app.Library.Stations.Count(x => x.Rating > 0):N0} with stars, " +
                      $"{app.Library.Lists.Count:N0} lists, {app.Music.Tracks.Count:N0} songs in My music";
         yield return $"Playing: {(app.Player.IsActive ? "yes" : "no")}";
     }

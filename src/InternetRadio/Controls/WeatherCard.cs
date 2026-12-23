@@ -18,14 +18,19 @@ namespace InternetRadio.Controls;
 /// The local forecast in the modern radio's album art window while the weather plays, a page at a time: first the
 /// conditions now with the moon's phase beside them, over the next five days by day and by night in icons and
 /// temperatures, then the forecast a part at a time ("Tonight", "Saturday", …) in the weather service's own words, as the
-/// weather radio reads it. A part too long for one page goes on over the next. A page stays until it's turned: with the
-/// arrows at the bottom, the wheel, or a click on a part's dot. The town and any alert stay at the top.
+/// weather radio reads it. A page has as many parts as fit whole, and a part too long for one page goes on over the next.
+/// On a card bigger than usual (with more than 20 presets on the radio) the words can be a little bigger. A page stays
+/// until it's turned: with the arrows at the bottom, the wheel, or a click on a dot. The town and any alert stay at the
+/// top.
 /// Its sky is colored for the weather, by day or by night, or for an alert: yellow, or red for a severe one.
 /// </summary>
 public sealed class WeatherCard : Grid
 {
     private const int MaxPeriods = 14;
+    // The forecast's words, at the usual size (see RoomChanged)
     private const double WordsSize = 13, WordsLine = 17;
+    // How many points bigger they are on a card twice the usual size
+    private const double WordsGrow = 3.4;
     // How strong the softer and dimmer words are, against the ink
     private const double Soft = 0.82, Dim = 0.62;
 
@@ -77,6 +82,12 @@ public sealed class WeatherCard : Grid
     // The facts take the room between the conditions and the days: the last that don't fit (with an alert showing) go
     private readonly Border _factsRoom = new() { ClipToBounds = true };
     private readonly DockPanel _nowPage = new();
+    // The conditions and the moon, in the middle of the page's width
+    private readonly Grid _now = new() { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-3, 0, -3, 0) };
+    private readonly StackPanel _reading = new() { VerticalAlignment = VerticalAlignment.Center };
+    // The size it's laid out for, with up to 20 presets on the radio. With more, the picture is bigger, and the first page
+    // grows with it.
+    private const double UsualSize = 212;
 
     // At the first page's foot, the next five days: a column a day, its name, then its day's and its night's icon and
     // temperature (the day's gone by tonight: only the night)
@@ -85,15 +96,14 @@ public sealed class WeatherCard : Grid
     private readonly List<Image> _dayIcons = new();
     private readonly List<(TextBlock Text, bool Day)> _dayTemps = new();
 
-    // A page of the forecast: the part's name, its high or low, then the service's words
-    private readonly TextBlock _name = new() { FontFamily = Ui, FontSize = 12, FontWeight = FontWeights.Bold };
-    private readonly Image _periodIcon = new() { Width = 22, Height = 22, Margin = new Thickness(0, -3, 3, -3) };
-    private readonly TextBlock _periodTemp, _words;
-    private readonly Border _wordsRoom = new() { Margin = new Thickness(0, 4, 0, 0) };
+    // A page of the forecast: the parts of it that fit, one under the other
     private readonly DockPanel _periodPage = new();
+    private readonly List<PartView> _parts = new();
+    // How big the words are, their lines, and the space between two parts, for the card's size
+    private double _wordsSize = WordsSize, _wordsLine = WordsLine, _partsGap = 6;
 
     private readonly Grid _pageArea = new() { Margin = new Thickness(0, 4, 0, 0), ClipToBounds = true };
-    // The bottom: back, a dot for each part (the conditions now, then each part of the forecast) to go to it, on
+    // The bottom: back, a dot for each page (the conditions now, then the forecast's) to go to it, on
     private readonly StackPanel _dots = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _back, _next;
     private readonly DockPanel _content = new() { Margin = new Thickness(10, 7, 10, 4) };
@@ -107,9 +117,20 @@ public sealed class WeatherCard : Grid
     private Palette _palette = OnSky;
     private (WeatherSky Kind, bool Day) _weather = (WeatherSky.Clear, false);
 
-    // The pages: the conditions now (Period -1), then the forecast's parts, each over as many pages as its words need
-    private readonly record struct Page(int Period, string Words);
+    // The pages: the conditions now (no pieces), then the forecast's parts, each whole on a page, or in pieces over as many
+    // as its words need
+    private readonly record struct Piece(int Period, string Words, bool GoesOn = false);
+    private readonly record struct Page(IReadOnlyList<Piece> Pieces)
+    {
+        /// <summary>The part it starts with: -1 for the conditions now.</summary>
+        public int Period => Pieces.Count == 0 ? -1 : Pieces[0].Period;
+
+        public bool Has(int period) => Period == period || Pieces.Any(p => p.Period == period);
+    }
+
     private readonly List<Page> _pages = new();
+    // The pages with a dot: all but those that go on with the part before them
+    private readonly List<int> _stops = new();
     private int _at;
     private bool _hasNow;
     private Size _room;
@@ -130,12 +151,6 @@ public sealed class WeatherCard : Grid
         _moonFull.TextAlignment = TextAlignment.Center;
         _moonFull.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
         RenderOptions.SetBitmapScalingMode(_moon, BitmapScalingMode.HighQuality);
-        _periodTemp = Inked(13, 1, FontWeights.SemiBold);
-        _words = Inked(WordsSize, 1, FontWeights.Normal);
-        _words.TextWrapping = TextWrapping.Wrap;
-        _words.TextTrimming = TextTrimming.WordEllipsis;
-        _words.LineHeight = WordsLine;
-        _words.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
         _message = Inked(12, Soft, FontWeights.Normal);
         _message.TextWrapping = TextWrapping.Wrap;
         _message.TextAlignment = TextAlignment.Center;
@@ -157,10 +172,8 @@ public sealed class WeatherCard : Grid
 
         // Now: the sky's icon and the temperature, over the sky in words, and the moon; then what it feels like, the wind
         // and humidity. The conditions and the moon sit together in the middle, with a gap between them.
-        var now = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-3, 0, -3, 0) };
-        now.ColumnDefinitions.Add(new ColumnDefinition());
-        now.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var reading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        _now.ColumnDefinitions.Add(new ColumnDefinition());
+        _now.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var figures = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         _temp.FontFamily = Light;
         _temp.Margin = new Thickness(6, -8, 0, -4);
@@ -171,41 +184,29 @@ public sealed class WeatherCard : Grid
         _sky.MaxHeight = 36;
         figures.Children.Add(_icon);
         figures.Children.Add(_temp);
-        reading.Children.Add(figures);
-        reading.Children.Add(_sky);
-        now.Children.Add(reading);
+        _reading.Children.Add(figures);
+        _reading.Children.Add(_sky);
+        _now.Children.Add(_reading);
         _moonPart.Children.Add(_moon);
         _moonPart.Children.Add(_moonName);
         _moonPart.Children.Add(_moonFull);
         Grid.SetColumn(_moonPart, 1);
-        now.Children.Add(_moonPart);
+        _now.Children.Add(_moonPart);
         _facts.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _facts.ColumnDefinitions.Add(new ColumnDefinition());
         _factsRoom.Child = _facts;
-        _factsRoom.SizeChanged += (_, e) => FitFacts(e.NewSize.Height);
+        _factsRoom.SizeChanged += (_, _) => FitFacts();
         for (int i = 0; i < Days; i++) _days.ColumnDefinitions.Add(new ColumnDefinition());
         DockPanel.SetDock(_days, Dock.Bottom);
-        DockPanel.SetDock(now, Dock.Top);
+        DockPanel.SetDock(_now, Dock.Top);
         _nowPage.Children.Add(_days);
-        _nowPage.Children.Add(now);
+        _nowPage.Children.Add(_now);
         _nowPage.Children.Add(_factsRoom);
+        SizeChanged += (_, _) => FillPage();
+        foreach (var part in new FrameworkElement[] { _nowPage, _now, _reading, _moonPart, _facts, _days }) part.SizeChanged += (_, _) => FillPage();
 
-        // A part of the forecast
-        var head = new DockPanel();
-        var right = new StackPanel { Orientation = Orientation.Horizontal };
-        right.Children.Add(_periodIcon);
-        right.Children.Add(_periodTemp);
-        DockPanel.SetDock(right, Dock.Right);
-        _name.TextTrimming = TextTrimming.CharacterEllipsis;
-        head.Children.Add(right);
-        head.Children.Add(_name);
-        DockPanel.SetDock(head, Dock.Top);
-        _wordsRoom.Child = _words;
-        // The room for the words decides where a long part goes on to the next page
-        _wordsRoom.SizeChanged += (_, e) => RoomChanged(e.NewSize);
-        _periodPage.Children.Add(head);
-        _periodPage.Children.Add(_wordsRoom);
-        // Hidden, not collapsed, so the forecast's page keeps its room measured while the first page shows
+        // The room for a page decides where a long part goes on to the next page, and how many parts it has
+        _pageArea.SizeChanged += (_, e) => RoomChanged(e.NewSize);
         _periodPage.Visibility = Visibility.Hidden;
         _pageArea.Children.Add(_nowPage);
         _pageArea.Children.Add(_periodPage);
@@ -254,13 +255,11 @@ public sealed class WeatherCard : Grid
     /// <summary>The wheel: down for the next page, up for the one before.</summary>
     public void Wheel(int delta) => Step(delta < 0 ? 1 : -1);
 
-    /// <summary>Goes to a part's first page: 0 is the conditions now, then the forecast's parts in turn.</summary>
-    public void GoToPart(int part)
+    /// <summary>Goes to a dot's page: 0 is the conditions now, then the forecast's in turn.</summary>
+    public void GoToStop(int stop)
     {
-        int period = _hasNow ? part - 1 : part;
-        int index = _pages.FindIndex(p => p.Period == period);
-        if (index < 0 || index == _at) return;
-        _at = index;
+        if (stop < 0 || stop >= _stops.Count || _stops[stop] == _at) return;
+        _at = _stops[stop];
         ShowPage(animate: true);
     }
 
@@ -317,12 +316,11 @@ public sealed class WeatherCard : Grid
         _factList = facts;
         _factsFit = -1;
         MoonRoom();
-        FitFacts(_factsRoom.ActualHeight);
+        FitFacts();
         Outlook(report);
 
         Paginate();
-        _at = Math.Max(0, _pages.FindIndex(p => p.Period == keep));
-        Dots();
+        _at = Math.Max(0, _pages.FindIndex(p => p.Has(keep)));
         Paint();
     }
 
@@ -364,7 +362,8 @@ public sealed class WeatherCard : Grid
         _shownAlert = alert;
         MoonRoom();
         _factsFit = -1;
-        FitFacts(_factsRoom.ActualHeight);
+        FitFacts();
+        FillPage();
         Paint();
     }
 
@@ -395,9 +394,11 @@ public sealed class WeatherCard : Grid
 
     // Only the facts that fit whole: the humidity goes first (with an alert showing, the wind: it could run into the moon's
     // words)
-    private void FitFacts(double height)
+    private void FitFacts()
     {
-        if (height <= 0) return;
+        if (_factsRoom.ActualHeight <= 0) return;
+        // The space over the conditions is only there to center them: the facts can have it
+        double height = _factsRoom.ActualHeight + _now.Margin.Top;
         int fit = Math.Max(0, (int)Math.Floor((height - _facts.Margin.Top + 0.5) / FactRow));
         if (fit == _factsFit) return;
         _factsFit = fit;
@@ -406,6 +407,32 @@ public sealed class WeatherCard : Grid
         else if (shown.Count > fit) shown.RemoveAll(f => f.Label == "Humidity");
         Facts(shown.Take(fit).ToList());
         Paint();
+    }
+
+    /// <summary>
+    /// On a card bigger than usual, the first page is bigger by as much, and what's over the days is in the middle of its
+    /// room: the conditions and the moon as one, and the facts under the temperature (from its left edge, if they're wider).
+    /// </summary>
+    private void FillPage()
+    {
+        double scale = Bigger;
+        double before = (_nowPage.LayoutTransform as ScaleTransform)?.ScaleX ?? 1;
+        if (Math.Abs(before - scale) > 0.001)
+            _nowPage.LayoutTransform = scale > 1 ? new ScaleTransform(scale, scale) : Transform.Identity;
+
+        double top = 0, left = 1;
+        if (scale > 1 && _nowPage.ActualHeight > 0)
+        {
+            int rows = _facts.RowDefinitions.Count;
+            double facts = _now.ActualHeight + (rows > 0 ? _facts.Margin.Top + rows * FactRow : 0);
+            double moon = _moonPart.Margin.Top + _moonPart.ActualHeight;
+            double room = _nowPage.ActualHeight - _days.ActualHeight - _days.Margin.Top;
+            top = Math.Max(0, Math.Round((room - Math.Max(facts, moon)) / 2));
+            left = Math.Round(Math.Max(0, (_nowPage.ActualWidth - _now.ActualWidth) / 2) + Math.Max(4, (_reading.ActualWidth - _facts.ActualWidth) / 2));
+        }
+        _facts.HorizontalAlignment = scale > 1 ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        _facts.Margin = new Thickness(left, 2, 0, 0);
+        _now.Margin = new Thickness(-3, top, -3, 0);
     }
 
     /// <summary>The next five days, by day and by night: each part's icon and temperature, under the day's name.</summary>
@@ -493,8 +520,9 @@ public sealed class WeatherCard : Grid
         Background = alert == null ? Sky(_weather.Kind, _weather.Day) : severe ? RedSky : YellowSky;
         _alert.Background = _palette.Strip ?? alert?.Brush;
         foreach (var text in _inked) text.Foreground = _palette.Ink;
-        _icon.Effect = _periodIcon.Effect = _miniIcon.Effect = _moon.Effect = _palette == OnYellow ? IconShadow : null;
+        _icon.Effect = _miniIcon.Effect = _moon.Effect = _palette == OnYellow ? IconShadow : null;
         foreach (var icon in _dayIcons) icon.Effect = _icon.Effect;
+        foreach (var part in _parts) part.Icon.Effect = _icon.Effect;
         // The days' highs in the day's color, the nights' lows in the night's
         foreach (var (text, day) in _dayTemps) text.Foreground = day ? _palette.DayName : _palette.NightName;
         _back.Foreground = _next.Foreground = _palette.Ink;
@@ -506,24 +534,129 @@ public sealed class WeatherCard : Grid
     private void Paginate()
     {
         _pages.Clear();
+        _stops.Clear();
         if (_report == null) return;
         _hasNow = _report.Now != null || _report.Periods.Count > 0;
-        if (_hasNow) _pages.Add(new Page(-1, ""));
+        if (_hasNow) _pages.Add(new Page(Array.Empty<Piece>()));
+        // A page has a part, and the next ones too while they fit whole
+        List<Piece>? page = null;
+        double left = 0;
         for (int i = 0; i < Periods; i++)
-            foreach (var words in Split(_report.Periods[i].Detailed))
-                _pages.Add(new Page(i, words));
+        {
+            string text = _report.Periods[i].Detailed.Trim();
+            double whole = _partsGap + _headHeight + WordsHeight(text);
+            if (page != null && whole <= left - Spare)
+            {
+                page.Add(new Piece(i, text));
+                left -= whole;
+                continue;
+            }
+            bool goesOn = false;
+            foreach (var words in Split(text))
+            {
+                page = new List<Piece> { new(i, words, goesOn) };
+                _pages.Add(new Page(page));
+                left = _room.Height - _headHeight - WordsHeight(words);
+                goesOn = true;
+            }
+        }
+        for (int i = 0; i < _pages.Count; i++)
+            if (_pages[i].Pieces.Count == 0 || !_pages[i].Pieces[0].GoesOn) _stops.Add(i);
+        Dots();
     }
 
-    // The room for the words changed (an alert came or went, say): the long parts are split again to fit
+    /// <summary>How much bigger than usual the card is: 1 with up to 20 presets on the radio.</summary>
+    private double Bigger
+    {
+        get
+        {
+            double size = Math.Min(ActualWidth, ActualHeight);
+            return size > UsualSize + 1 ? size / UsualSize : 1;
+        }
+    }
+
+    // The room for a page changed (an alert came or went, or the card's size): the words' size goes with the card's, and
+    // the parts are laid out again to fit
     private void RoomChanged(Size room)
     {
         if (Math.Abs(room.Width - _room.Width) < 0.5 && Math.Abs(room.Height - _room.Height) < 0.5) return;
         _room = room;
+        // A point bigger with 40 or 50 presets on the radio. The rest of a bigger card's room is for having fewer pages.
+        _wordsSize = Math.Round(WordsSize + (Bigger - 1) * WordsGrow);
+        // At the usual size, room is short: the lines and the parts are a little closer, for fewer pages
+        bool roomy = Bigger > 1;
+        _wordsLine = roomy ? Math.Round(_wordsSize * WordsLine / WordsSize) : WordsLine - 1;
+        _partsGap = roomy ? 9 : 6;
+        if (_parts.Count == 0) AddPart();
+        foreach (var part in _parts) part.Resize(_wordsSize, _wordsLine);
+        _headHeight = _parts[0].HeadHeight;
         if (_report == null) return;
         int keep = _at < _pages.Count ? _pages[_at].Period : -1;
         Paginate();
-        _at = Math.Max(0, _pages.FindIndex(p => p.Period == keep));
+        _at = Math.Max(0, _pages.FindIndex(p => p.Has(keep)));
         ShowPage(animate: false);
+    }
+
+    // A part's name and temperature, with the space under them
+    private double _headHeight = 21;
+
+    /// <summary>One part on a page of the forecast: its name, its high or low, then the service's words.</summary>
+    private sealed class PartView : DockPanel
+    {
+        public readonly TextBlock Title = new() { FontFamily = Ui, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
+        public readonly Image Icon = new();
+        public readonly TextBlock Temp, Words;
+        private readonly DockPanel _head = new() { Margin = new Thickness(0, 0, 0, 4) };
+
+        public PartView(TextBlock temp, TextBlock words)
+        {
+            (Temp, Words) = (temp, words);
+            Words.TextWrapping = TextWrapping.Wrap;
+            Words.TextTrimming = TextTrimming.WordEllipsis;
+            Words.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            var right = new StackPanel { Orientation = Orientation.Horizontal };
+            right.Children.Add(Icon);
+            right.Children.Add(Temp);
+            SetDock(right, Dock.Right);
+            _head.Children.Add(right);
+            _head.Children.Add(Title);
+            SetDock(_head, Dock.Top);
+            Children.Add(_head);
+            Children.Add(Words);
+        }
+
+        /// <summary>The name's row and the space under it.</summary>
+        public double HeadHeight
+        {
+            get
+            {
+                _head.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                return _head.DesiredSize.Height;
+            }
+        }
+
+        /// <summary>Sizes it for the words' size.</summary>
+        public void Resize(double size, double line)
+        {
+            double k = size / WordsSize;
+            Words.FontSize = size;
+            Words.LineHeight = line;
+            Title.FontSize = 12 * k;
+            Temp.FontSize = 13 * k;
+            Icon.Width = Icon.Height = 22 * k;
+            Icon.Margin = new Thickness(0, -3 * k, 3, -3 * k);
+        }
+    }
+
+    private void AddPart()
+    {
+        var part = new PartView(Inked(WordsSize, 1, FontWeights.SemiBold), Inked(WordsSize, 1, FontWeights.Normal));
+        part.Resize(_wordsSize, _wordsLine);
+        part.Temp.Foreground = part.Words.Foreground = _palette.Ink;
+        part.Icon.Effect = _icon.Effect;
+        DockPanel.SetDock(part, Dock.Top);
+        _parts.Add(part);
+        _periodPage.Children.Add(part);
     }
 
     /// <summary>A part's words over as many pages as they need, broken between sentences (or, for a long one, words).</summary>
@@ -531,7 +664,7 @@ public sealed class WeatherCard : Grid
     {
         text = text.Trim();
         var pages = new List<string>();
-        if (_room.Width < 40 || _room.Height < WordsLine || Fits(text))
+        if (_room.Width < 40 || _room.Height < _headHeight + _wordsLine || Fits(text))
         {
             pages.Add(text);
             return pages;
@@ -568,16 +701,19 @@ public sealed class WeatherCard : Grid
         return pages;
     }
 
-    private bool Fits(string text)
-    {
-        var shaped = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, WordsFace, WordsSize, Brushes.White,
+    // On a page of their own, under their part's name
+    private bool Fits(string text) => _headHeight + WordsHeight(text) <= _room.Height - Spare;
+
+    // A last line without its whole height would be left out: words fit with a little to spare
+    private const double Spare = 0.5;
+
+    private double WordsHeight(string text) =>
+        new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, WordsFace, _wordsSize, Brushes.White,
             VisualTreeHelper.GetDpi(this).PixelsPerDip)
         {
-            MaxTextWidth = _room.Width,
-            LineHeight = WordsLine,
-        };
-        return shaped.Height <= _room.Height + 0.5;
-    }
+            MaxTextWidth = Math.Max(1, _room.Width),
+            LineHeight = _wordsLine,
+        }.Height;
 
     private void ShowPage(bool animate)
     {
@@ -599,14 +735,22 @@ public sealed class WeatherCard : Grid
         _mini.Visibility = first || !_hasNow ? Visibility.Collapsed : Visibility.Visible;
         if (!first)
         {
-            var p = _report.Periods[page.Period];
-            _name.Text = p.Name.ToUpperInvariant();
-            _name.Foreground = p.IsDaytime ? _palette.DayName : _palette.NightName;
-            _periodIcon.Source = WeatherIcons.For(p.Kind, p.IsDaytime);
-            _periodTemp.Text = p.Temperature is { } t ? $"{(p.IsDaytime ? "High" : "Low")} {t}°" : "";
-            _words.Text = page.Words;
+            while (_parts.Count < page.Pieces.Count) AddPart();
+            for (int i = 0; i < _parts.Count; i++)
+            {
+                var part = _parts[i];
+                part.Visibility = i < page.Pieces.Count ? Visibility.Visible : Visibility.Collapsed;
+                if (i >= page.Pieces.Count) continue;
+                var p = _report.Periods[page.Pieces[i].Period];
+                part.Margin = new Thickness(0, i > 0 ? _partsGap : 0, 0, 0);
+                part.Title.Text = p.Name.ToUpperInvariant();
+                part.Title.Foreground = p.IsDaytime ? _palette.DayName : _palette.NightName;
+                part.Icon.Source = WeatherIcons.For(p.Kind, p.IsDaytime);
+                part.Temp.Text = p.Temperature is { } t ? $"{(p.IsDaytime ? "High" : "Low")} {t}°" : "";
+                part.Words.Text = page.Pieces[i].Words;
+            }
         }
-        int on = (_hasNow ? 1 : 0) + page.Period;
+        int on = _stops.FindLastIndex(s => s <= _at);
         for (int i = 0; i < _dots.Children.Count; i++)
             if (_dots.Children[i] is Button { Content: Ellipse dot }) dot.Fill = i == on ? _palette.DotOn : _palette.DotOff;
         _back.Visibility = _next.Visibility = _pages.Count > 1 ? Visibility.Visible : Visibility.Hidden;
@@ -614,22 +758,24 @@ public sealed class WeatherCard : Grid
             _pageArea.BeginAnimation(OpacityProperty, new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(380)) { EasingFunction = new QuadraticEase() });
     }
 
-    /// <summary>A dot for each part, to click to go to it: the first and the last a little bigger, for the ends.</summary>
+    /// <summary>
+    /// A dot for each page, to click to go to it (a part that goes on over more pages has one): the first and the last a
+    /// little bigger, for the ends.
+    /// </summary>
     private void Dots()
     {
         _dots.Children.Clear();
-        int parts = (_hasNow ? 1 : 0) + Periods;
-        if (parts < 2) return;
-        for (int i = 0; i < parts; i++)
+        if (_stops.Count < 2) return;
+        for (int i = 0; i < _stops.Count; i++)
         {
-            bool end = i == 0 || i == parts - 1;
-            int period = _hasNow ? i - 1 : i;
-            string name = period < 0 ? "Now" : _report!.Periods[period].Name;
+            bool end = i == 0 || i == _stops.Count - 1;
+            var names = _pages[_stops[i]].Pieces.Select(p => _report!.Periods[p.Period].Name).ToList();
+            string name = names.Count switch { 0 => "Now", 1 => names[0], 2 => $"{names[0]} and {names[1]}", _ => $"{names[0]} to {names[^1]}" };
             _dots.Children.Add(Dot(i, name, end ? 8 : 6, end ? 12 : 9));
         }
     }
 
-    private Button Dot(int part, string name, double size, double width)
+    private Button Dot(int stop, string name, double size, double width)
     {
         var face = new FrameworkElementFactory(typeof(ContentPresenter), "Face");
         face.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
@@ -651,7 +797,7 @@ public sealed class WeatherCard : Grid
         AutomationProperties.SetName(dot, name);
         dot.Click += (_, e) =>
         {
-            GoToPart(part);
+            GoToStop(stop);
             e.Handled = true;
         };
         return dot;

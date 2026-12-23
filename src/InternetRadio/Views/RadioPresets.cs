@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using InternetRadio.Models;
@@ -15,8 +16,9 @@ namespace InternetRadio.Views;
 
 /// <summary>
 /// What the radio's preset buttons do besides playing, on both radio styles: hold one down to put the station playing
-/// on it, right-click it for a window of your favorites to choose one from, and a brief note over it says what went on
-/// it. A preset button's style sets <c>RadioPresets.IsKey</c>; its DataContext is its <see cref="PresetKey"/>.
+/// on it, right-click it for a window of your saved stations to choose one from, and a brief note over it says what went on
+/// it. A preset button's style sets <c>RadioPresets.IsKey</c>; its DataContext is its <see cref="PresetKey"/>. The
+/// numbers on the modern radio's LCD are preset buttons too, which blink as a station goes on them (<c>Blinks</c>).
 /// The random key's window and notes use the same cards.
 /// </summary>
 public static class RadioPresets
@@ -32,6 +34,26 @@ public static class RadioPresets
 
     public static bool GetIsKey(DependencyObject d) => (bool)d.GetValue(IsKeyProperty);
     public static void SetIsKey(DependencyObject d, bool value) => d.SetValue(IsKeyProperty, value);
+
+    /// <summary>A number on the LCD, which blinks as a station is stored on it.</summary>
+    public static readonly DependencyProperty BlinksProperty = DependencyProperty.RegisterAttached(
+        "Blinks", typeof(bool), typeof(RadioPresets), new PropertyMetadata(false));
+
+    public static bool GetBlinks(DependencyObject d) => (bool)d.GetValue(BlinksProperty);
+    public static void SetBlinks(DependencyObject d, bool value) => d.SetValue(BlinksProperty, value);
+
+    private static readonly DoubleAnimationUsingKeyFrames Blink = MakeBlink();
+
+    /// <summary>Three blinks, like a car radio's display.</summary>
+    private static DoubleAnimationUsingKeyFrames MakeBlink()
+    {
+        var blink = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        for (int i = 0; i < 6; i++)
+            blink.KeyFrames.Add(new DiscreteDoubleKeyFrame(i % 2 == 0 ? 0.1 : 1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(170 * i))));
+        blink.Duration = TimeSpan.FromMilliseconds(170 * 6);
+        blink.Freeze();
+        return blink;
+    }
 
     private static readonly ConditionalWeakTable<Button, KeyHandler> Handlers = new();
 
@@ -84,7 +106,7 @@ public static class RadioPresets
     /// <summary>A note over the random key: why it played nothing.</summary>
     public static void ShowRandomNote(FrameworkElement key, string text) => ShowNote(key, new PresetNote(0, "Random station", text));
 
-    /// <summary>The random key's window, to choose the countries it picks from.</summary>
+    /// <summary>The random key's window, to choose what it picks from.</summary>
     public static void OpenRandomPicker(FrameworkElement key, WidgetViewModel vm)
     {
         CloseNote();
@@ -130,24 +152,36 @@ public static class RadioPresets
         return element;
     }
 
-    /// <summary>A popup centered over a button (or under it, when there's no room above).</summary>
+    /// <summary>
+    /// A popup centered over a button (or under it, when there's no room above). On the LCD, it's over all the numbers,
+    /// so it doesn't cover the rows above the one it's for.
+    /// </summary>
     /// <remarks>
-    /// The sizes the placement gets are in screen pixels, but the point it returns is in the button's own units, which
-    /// the radio's size setting scales: hence the conversion.
+    /// The placement works in screen pixels, whatever size the radio is. The popup's size it gets leaves out the margin
+    /// around the card that its shadow is drawn in, though the point it returns is for that margin's corner: so the size
+    /// is taken from the card.
     /// </remarks>
     private static Popup Over(FrameworkElement key, UIElement child, bool staysOpen) => new()
     {
         PlacementTarget = key,
         Placement = PlacementMode.Custom,
-        CustomPopupPlacementCallback = (popup, target, _) =>
+        CustomPopupPlacementCallback = (_, target, _) =>
         {
-            double toKey = key.ActualWidth > 0 ? key.ActualWidth / target.Width : 1;
-            double shadow = Shadow * VisualTreeHelper.GetDpi(key).DpiScaleY, gap = 6;
-            double x = (target.Width - popup.Width) / 2 * toKey;
+            double dpi = VisualTreeHelper.GetDpi(key).DpiScaleY, shadow = Shadow * dpi, gap = 6;
+            double width = child.DesiredSize.Width * dpi, height = child.DesiredSize.Height * dpi;
+            double x = (target.Width - width) / 2;
+            // How far the LCD's numbers go over and under this one
+            double over = 0, under = 0;
+            if (GetBlinks(key) && NumbersOf(key) is { } numbers && key.ActualHeight > 0)
+            {
+                double pixels = target.Height / key.ActualHeight;
+                over = key.TranslatePoint(new Point(), numbers).Y * pixels;
+                under = numbers.ActualHeight * pixels - over - target.Height;
+            }
             return
             [
-                new CustomPopupPlacement(new Point(x, (-popup.Height + shadow - gap) * toKey), PopupPrimaryAxis.Horizontal),
-                new CustomPopupPlacement(new Point(x, (target.Height - shadow + gap) * toKey), PopupPrimaryAxis.Horizontal),
+                new CustomPopupPlacement(new Point(x, -height + shadow - gap - over), PopupPrimaryAxis.Horizontal),
+                new CustomPopupPlacement(new Point(x, target.Height - shadow + gap + under), PopupPrimaryAxis.Horizontal),
             ];
         },
         AllowsTransparency = true,
@@ -156,27 +190,50 @@ public static class RadioPresets
         Child = child,
     };
 
+    /// <summary>The block of numbers on the LCD that one is in.</summary>
+    private static ItemsControl? NumbersOf(DependencyObject key)
+    {
+        for (var d = VisualTreeHelper.GetParent(key); d != null; d = VisualTreeHelper.GetParent(d))
+            if (d is ItemsControl numbers) return numbers;
+        return null;
+    }
+
+    /// <summary>
+    /// Holding a button down for a moment does something of its own. The button comes back up then, so letting go of it
+    /// isn't a click.
+    /// </summary>
+    public static void OnHold(Button button, Action held)
+    {
+        var hold = new DispatcherTimer { Interval = HoldTime };
+        hold.Tick += (_, _) =>
+        {
+            hold.Stop();
+            if (!button.IsPressed) return;
+            button.ReleaseMouseCapture();
+            held();
+        };
+        button.PreviewMouseLeftButtonDown += (_, _) => { hold.Stop(); hold.Start(); };
+        button.PreviewMouseLeftButtonUp += (_, _) => hold.Stop();
+        button.LostMouseCapture += (_, _) => hold.Stop();
+    }
+
     // ------------------------------------------------------------------ one button
 
     private sealed class KeyHandler
     {
         private readonly Button _button;
-        private readonly DispatcherTimer _hold;
         private WidgetViewModel? _vm;
 
         public KeyHandler(Button button)
         {
             _button = button;
-            _hold = new DispatcherTimer { Interval = HoldTime };
-            _hold.Tick += (_, _) => Held();
-            button.PreviewMouseLeftButtonDown += (_, _) => { _hold.Stop(); _hold.Start(); };
-            button.PreviewMouseLeftButtonUp += (_, _) => _hold.Stop();
-            button.LostMouseCapture += (_, _) => _hold.Stop();
+            // Held down long enough: the station playing goes on it
+            OnHold(button, () => { if (_button.DataContext is PresetKey key) Model()?.HoldPreset(key.Number); });
             // Its own window, not the radio's menu
             button.ContextMenuOpening += (_, e) =>
             {
                 e.Handled = true;
-                OpenFavorites();
+                OpenStations();
             };
             button.Loaded += (_, _) => Hook();
             button.Unloaded += (_, _) => Unhook();
@@ -211,6 +268,7 @@ public static class RadioPresets
                     && Window.GetWindow(other) == window && Shown(other) > shown) return;
             }
             ShowNote(_button, note);
+            if (note.Stored && GetBlinks(_button)) _button.BeginAnimation(UIElement.OpacityProperty, Blink);
         }
 
         /// <summary>How much of a button shows: its own opacity times its containers'.</summary>
@@ -222,18 +280,8 @@ public static class RadioPresets
             return opacity;
         }
 
-        /// <summary>Held down long enough: the station playing goes on it.</summary>
-        private void Held()
-        {
-            _hold.Stop();
-            if (!_button.IsPressed || _button.DataContext is not PresetKey key || Model() is not { } vm) return;
-            // The button comes back up now, so letting go of it doesn't play anything
-            _button.ReleaseMouseCapture();
-            vm.HoldPreset(key.Number);
-        }
-
-        /// <summary>The window of favorites to choose one from for this button.</summary>
-        private void OpenFavorites()
+        /// <summary>The window of saved stations to choose one from for this button, the ones with the most stars first.</summary>
+        private void OpenStations()
         {
             if (_button.DataContext is not PresetKey key || Model() is not { } vm) return;
             CloseNote();
@@ -245,16 +293,17 @@ public static class RadioPresets
                     if (!onButtons.TryGetValue(s.Id, out var numbers)) onButtons[s.Id] = numbers = new List<int>();
                     numbers.Add(n);
                 }
-            var rows = app.Library.Stations.Where(s => s.IsFavorite)
-                .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
-                .Select(s => new PresetPickerRow(s, s.Name, Detail(s, onButtons.GetValueOrDefault(s.Id)), key.Station?.Id == s.Id,
-                    // On another button: it goes on one at a time
-                    app.Presets.ButtonOf(s.Id, key.Number) is var other and > 0 && key.Station?.Id != s.Id
-                        ? $"It's on {app.Presets.Describe(other).TrimEnd(',')}. To put it here, take it off that button first: right-click it and choose Empty it."
-                        : null))
+            PresetPickerRow Row(Station s, double stars) => new(s, s.Name, Detail(s, onButtons.GetValueOrDefault(s.Id)), stars, key.Station?.Id == s.Id,
+                // On another button: it goes on one at a time
+                app.Presets.ButtonOf(s.Id, key.Number) is var other and > 0 && key.Station?.Id != s.Id
+                    ? $"It's on {app.Presets.Describe(other)}. To put it here, {app.Presets.HowToFree(other)}"
+                    : null);
+            var rows = app.Library.Stations.Select(s => (Station: s, Stars: s.Rating))
+                .OrderByDescending(x => x.Stars).ThenBy(x => x.Station.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(x => Row(x.Station, x.Stars))
                 .ToList();
 
-            var picker = new PresetPicker(key.Number, key.Station, rows, vm.SecondPresetRow);
+            var picker = new PresetPicker(key.Number, key.Station, rows, vm.SecondPresetRow, vm.LcdKeys.Count);
             var shadowed = new Border { Child = Plain(picker), Margin = new Thickness(Shadow), Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = 0.5, Color = Colors.Black } };
             var popup = Over(_button, shadowed, staysOpen: false);
             picker.CloseRequested += (_, _) => popup.IsOpen = false;
@@ -268,15 +317,20 @@ public static class RadioPresets
                 popup.IsOpen = false;
                 vm.EmptyPreset(key.Number);
             };
-            picker.FavoritesRequested += (_, _) =>
+            picker.SavedStationsRequested += (_, _) =>
             {
                 popup.IsOpen = false;
-                app.ShowFavoritesPage();
+                app.ShowSavedStationsPage();
             };
             picker.SecondRowToggled += (_, _) =>
             {
                 popup.IsOpen = false;
                 vm.SecondPresetRow = !vm.SecondPresetRow;
+            };
+            picker.LcdCountPicked += (_, count) =>
+            {
+                popup.IsOpen = false;
+                app.Presets.LcdCount = count;
             };
             popup.Opened += (_, _) => picker.Focus();
             popup.IsOpen = true;

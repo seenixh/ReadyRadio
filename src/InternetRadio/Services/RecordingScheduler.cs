@@ -218,7 +218,7 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
             Log.Info($"Scheduled recording skipped: {r.StationName} is no longer in the library");
             if (r.Date != null) r.Enabled = false;
             r.LastDone = start;
-            Finished?.Invoke(this, (r, Array.Empty<string>(), $"{r.StationName} is no longer in your stations."));
+            Finished?.Invoke(this, (r, Array.Empty<string>(), $"{r.StationName} is no longer one of your saved stations."));
             return;
         }
         var run = new Run { Schedule = r, Station = station, Start = start, End = end, Awake = KeepAwake.While("a scheduled recording") };

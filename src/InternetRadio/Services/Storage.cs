@@ -27,7 +27,6 @@ public static class AppPaths
     public static string WeatherFile => Path.Combine(DataDir, "weather.json");
     public static string LikedFile => Path.Combine(DataDir, "liked.json");
     public static string LocalStationsFile => Path.Combine(DataDir, "local.json");
-    public static string RatingsFile => Path.Combine(DataDir, "ratings.json");
     public static string StationRatingsFile => Path.Combine(DataDir, "station-ratings.json");
     /// <summary>The covers of liked songs, kept so they stay when the album art cache is cleared out.</summary>
     public static string LikedCoversDir => Path.Combine(DataDir, "Liked covers");
@@ -125,6 +124,13 @@ public sealed class SettingsService
         Current.HiddenColumns ??= new();
         Current.ScheduledRecordings ??= new();
         foreach (var r in Current.ScheduledRecordings) r.Days ??= new List<DayOfWeek>();
+        // The random key's "Your favorites", from before they were saved stations with three stars
+        if (Current.RandomFromFavorites)
+        {
+            Current.RandomFromFavorites = false;
+            Current.RandomFromWorld = false;
+            Current.RandomStars = StarScale.Most;
+        }
     }
 
     /// <summary>Debounced save.</summary>

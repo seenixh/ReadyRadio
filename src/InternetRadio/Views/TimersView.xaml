@@ -97,8 +97,8 @@
                                     Command="{Binding UseCurrentStationCommand}" Margin="8,0,0,0" />
                             <Grid>
                                 <ComboBox ItemsSource="{Binding AlarmStations}" SelectedItem="{Binding AlarmStation}" DisplayMemberPath="Name"
-                                          ToolTip="Favorites and recently played stations are listed here" />
-                                <TextBlock Text="Your first favorite station" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                          ToolTip="Your rated stations come first, then the ones you played recently" />
+                                <TextBlock Text="Your highest rated station" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                            Visibility="{Binding AlarmStation, Converter={StaticResource InverseNullToVis}}" />
                             </Grid>

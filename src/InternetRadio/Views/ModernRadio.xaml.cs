@@ -16,8 +16,8 @@ namespace InternetRadio.Views;
 
 /// <summary>
 /// The modern radio: a brushed-metal panel with a square screen that shows the song's album art (or the projectM
-/// visualizer), the song details, a tuning bar and the transport controls. The VU meters, when shown, sit on the
-/// same panel; the panel's metal follows the meters' look, and the play button and tuner follow the cover's color.
+/// visualizer), the song details, and an LCD with the presets as numbers, the keys and the volume. The VU meters, when
+/// shown, sit on the same panel; the panel's metal follows the meters' look, and the power key follows the cover's color.
 /// </summary>
 public partial class ModernRadio : Window, IRadioWidget
 {
@@ -41,7 +41,6 @@ public partial class ModernRadio : Window, IRadioWidget
     private readonly VisualizerService _vis;
     private SolidColorBrush _accent = new(AlbumArtService.DefaultAccent);
     private readonly DispatcherTimer _saveTimer;
-    private readonly ToolTip _tunerTip = new();
     private bool _allowClose;
     private bool _positioned;
     private bool _syncingMode;
@@ -60,10 +59,12 @@ public partial class ModernRadio : Window, IRadioWidget
             (WidgetUnits.SpectrumKey, SpectrumUnit), (WidgetUnits.EqualizerKey, Equalizer), (WidgetUnits.LyricsKey, LyricsUnit),
             (WidgetUnits.RadioKey, RadioPart));
         _vm = vm;
+        foreach (var key in new[] { LcdRandomKey, FillRandomKey, PanelRandomKey })
+            RadioPresets.OnHold(key, () => PlayRandom(top: true));
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
         RadioChrome.Attach(this, TitleBar, Scale, TitleStrip);
-        Back.Light = _backlight;
+        _batteries = new BatteryTrick(this, vm, _backlight, Body, Back, Turn, TurnShade, PrepareBack);
         _art = vm.Art;
         _vis = vm.Visualizer;
         _lyrics = App.Instance.Lyrics;
@@ -71,14 +72,11 @@ public partial class ModernRadio : Window, IRadioWidget
         Resources["Accent"] = _accent;
         AccentBrush = _accent;
 
-        Tuner.ToolTip = _tunerTip;
-        Tuner.Position = vm.NeedlePosition;
-        Tuner.PositionClicked += (_, f) => _vm.TuneTo(f);
-        Tuner.PositionHovered += (_, f) => _tunerTip.Content = _vm.StationTooltip(f);
         // The picture's corners stay rounded as it grows across the screen
         Picture.SizeChanged += (_, _) => UpdatePictureClip();
         // The screen's own corners are rounded, whatever its height
         LedScreen.SizeChanged += (_, e) => LedScreen.Clip = new RectangleGeometry(new Rect(e.NewSize), 5, 5);
+        ApplyLcdColor();
         SizeScreen();
         TitleTextProperty.AddValueChanged(TitleText, OnTitleChanged);
         TitleText.SizeChanged += (_, e) =>
@@ -162,16 +160,6 @@ public partial class ModernRadio : Window, IRadioWidget
         };
         KeyDown += OnKeyDown;
 
-        Back.PowerCut += (_, _) => CutPower();
-        Back.Finished += (_, _) => TurnAround(toBack: false);
-        Back.MouseLeftButtonDown += Back_MouseLeftButtonDown;
-        Back.ContextMenu = new ContextMenu();
-        Back.ContextMenu.Items.Add(WidgetMenu.Command("Turn the radio back around", "\uE7AD", TurnFrontAgain, "Esc"));
-        // Hidden while turned around, it comes back facing you
-        IsVisibleChanged += (_, _) =>
-        {
-            if (!IsVisible && (_turned || _turning)) FaceFrontNow();
-        };
     }
 
     // ------------------------------------------------------------------ window management
@@ -184,10 +172,13 @@ public partial class ModernRadio : Window, IRadioWidget
         Scale.ScaleY = scale;
         Topmost = s.WidgetTopmost;
         ApplyPlate();
+        ApplyLcdColor();
+        SizeScreen();
         WidgetUnits.Apply(this, RadioPart, MeterUnit, MeterUnit, Meters, SpectrumUnit, SpectrumUnit, Spectrum, Equalizer, Equalizer, WorldMapDeck, WorldMapDeck,
             LyricsUnit, LyricsUnit, above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20), arrange: ArrangeFeet);
         UpdateScreenMode();
         WxButton.Visibility = s.WidgetWxKey ? Visibility.Visible : Visibility.Collapsed;
+        FitHeader();
         UpdateForecast();
         _mover?.Sync();
         _backlight?.Refresh();
@@ -201,7 +192,6 @@ public partial class ModernRadio : Window, IRadioWidget
     {
         Plate.ThemeKey = App.Instance.Settings.Current.VuMeterTheme;
         Plate.Grooves = App.Instance.Settings.Current.WidgetGrooves;
-        Tuner.Ink = Colors.White;
     }
 
     /// <summary>The shadow each piece casts when the units stand on feet: the vintage radio's pieces' own.</summary>
@@ -321,6 +311,7 @@ public partial class ModernRadio : Window, IRadioWidget
         var keys = RadioText.KeyInk;
         Resources["KeyInk"] = Ink(keys ?? VuMeterDeck.OwnKeyInk, 0xFF);
         Resources["GlassInk"] = Ink(keys ?? Colors.White, 0xF2);
+        ApplyLcdColor();
     }
 
     private static SolidColorBrush Ink(Color color, byte alpha)
@@ -332,27 +323,99 @@ public partial class ModernRadio : Window, IRadioWidget
 
     // ------------------------------------------------------------------ screen: album art or visualizer
 
-    /// <summary>The screen's height with one row of preset buttons; a second row makes it a row taller.</summary>
+    /// <summary>The screen's height with 10 or 20 presets on the LCD, and what each row of ten after those adds.</summary>
     private const double ScreenHeight = 212, PresetRowHeight = 19;
 
-    /// <summary>The picture's size beside the controls: square, the screen's height.</summary>
-    private double PictureSize => ScreenHeight + (_vm.SecondPresetRow ? PresetRowHeight : 0);
+    /// <summary>
+    /// The picture's size beside the controls: square, the screen's height, which each row of ten presets after the
+    /// second makes a row taller.
+    /// </summary>
+    private double PictureSize => LcdRows <= 2 ? ScreenHeight : ScreenHeight + 5 + (LcdRows - 2) * PresetRowHeight;
 
     /// <summary>
-    /// Sizes the screen for the preset rows shown: the radio grows by a row for the second, so the song's lines keep
-    /// their room, and the square picture beside the controls grows with it.
+    /// Sizes the screen for the presets shown: the radio grows by a row for the LCD's third row of them and on, so the
+    /// song's lines keep their room, and the square picture beside the controls grows with it.
     /// </summary>
     private void SizeScreen()
     {
         double size = PictureSize;
+        // One row of numbers has room to be bigger
+        Resources["LcdCell"] = LcdRows == 1 ? 26.0 : PresetRowHeight;
+        Resources["LcdDigit"] = LcdRows == 1 ? 15.0 : 13.5;
         RadioPart.Height = size + 12;
         InfoPanel.Margin = new Thickness(size + 18, 8, 10, 4);
         PanelPane.Margin = new Thickness(size - 2, 0, 0, 0);
+        SidePane.Margin = new Thickness(size + 6, 0, 0, 0);
+        FitHeader();
         if (_face != Face.WholeRadio)
         {
             Picture.BeginAnimation(WidthProperty, null);
             Picture.Width = size;
         }
+    }
+
+    // ------------------------------------------------------------------ the LCD
+
+    private int LcdRows => Math.Max(1, _vm.LcdKeys.Count / PresetRules.LcdRow);
+
+    /// <summary>The LCD's own color.</summary>
+    internal static readonly Color LcdBlue = Color.FromRgb(0x3F, 0x8C, 0xFF);
+
+    /// <summary>The band's name gets the room the header's other keys leave it, which is less as the picture grows.</summary>
+    private void FitHeader()
+    {
+        bool wx = App.Instance.Settings.Current.WidgetWxKey;
+        // The first word lines up with the left edge of what's under it; a hairline sets the band apart from WX
+        BandButton.Tag = wx ? "Rule" : null;
+        BandButton.Padding = new Thickness(wx ? 9 : 2, 3, 10, 4);
+        BandText.MaxWidth = Math.Clamp(ScreenWidth - PictureSize - (wx ? 250 : 200), 56, 120);
+    }
+
+    /// <summary>The LCD's numbers and symbols take the color chosen for it: blue, the radio's text color or the album art's.</summary>
+    private void ApplyLcdColor()
+    {
+        var color = App.Instance.Settings.Current.LcdColor switch
+        {
+            "Text" => RadioText.Shown(vintage: false),
+            "Album" => RadioText.Readable(_art.Accent),
+            _ => LcdBlue,
+        };
+        if (_lcdColor == color) return;
+        _lcdColor = color;
+        Resources["LcdInk"] = Ink(color, 0xFF);
+        Resources["LcdBright"] = Ink(RadioText.Mix(color, Colors.White, 0.55), 0xFF);
+        Resources["LcdEdge"] = Ink(RadioText.Mix(color, Colors.White, 0.25), 0xFF);
+        Resources["LcdFill"] = Ink(color, 0x2E);
+        Resources["LcdHair"] = Ink(RadioText.Mix(color, Colors.White, 0.2), 0x2E);
+        Resources["LcdGhost"] = Ink(RadioText.Mix(color, Color.FromRgb(0x5C, 0x62, 0x70), 0.8), 0x80);
+        Resources["LcdGlow"] = Frozen(new System.Windows.Media.Effects.DropShadowEffect
+        {
+            ShadowDepth = 0, BlurRadius = 7, Opacity = 0.55, Color = RadioText.Mix(color, Colors.Black, 0.1),
+        });
+    }
+
+    private Color? _lcdColor;
+
+    /// <summary>The line under the song names the preset pointed at, or being typed, in the artist's place.</summary>
+    private void ShowLcdLine()
+    {
+        bool line = _vm.LcdLine.Length > 0;
+        LcdLineText.Visibility = line ? Visibility.Visible : Visibility.Hidden;
+        SubtitleLine.Visibility = line ? Visibility.Hidden : Visibility.Visible;
+    }
+
+    /// <summary>The number of presets on the LCD changed: the radio takes its new size, on the screen it's on.</summary>
+    private void OnLcdKeysChanged()
+    {
+        SizeScreen();
+        if (_positioned) Dispatcher.InvokeAsync(() => WidgetPlacement.KeepOnScreen(this), DispatcherPriority.Loaded);
+    }
+
+    private void LcdPreset_MouseEnter(object sender, MouseEventArgs e) => _vm.PointedPreset = (sender as FrameworkElement)?.DataContext as PresetKey;
+
+    private void LcdPreset_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext == _vm.PointedPreset) _vm.PointedPreset = null;
     }
 
     /// <summary>
@@ -631,13 +694,13 @@ public partial class ModernRadio : Window, IRadioWidget
 
     /// <summary>
     /// The wheel scrolls the lyrics in the controls' place, also while the controls show over them (they make way),
-    /// but for the tuning bar and the volume fader, which it turns as always.
+    /// but for the LCD's numbers and the volume, which it turns as always.
     /// </summary>
     private void LedScreen_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (!_sideRight) return;
         var at = e.GetPosition(LedScreen);
-        if (!InSide(at) || _sideControls && (Tuner.IsMouseOver || VolumeFader.IsMouseOver)) return;
+        if (!InSide(at) || _sideControls && (LcdNumberRows.IsMouseOver || LcdVolumeUnit.IsMouseOver)) return;
         ShowSideControls(false);
         _wheelAt = at;
         SideLyrics.Wheel(e.Delta);
@@ -867,6 +930,7 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private void SetAccent(Color color, bool animate)
     {
+        if (App.Instance.Settings.Current.LcdColor == "Album") ApplyLcdColor();
         if (_accent.IsFrozen)
         {
             // In case something froze it after all (see AccentBrush): a frozen brush can't be animated, so swap in a
@@ -874,7 +938,6 @@ public partial class ModernRadio : Window, IRadioWidget
             _accent = new SolidColorBrush(_accent.Color);
             Resources["Accent"] = _accent;
             AccentBrush = _accent;
-            Tuner.InvalidateVisual();
         }
         var glow = Color.FromArgb(0x66, color.R, color.G, color.B);
         if (!animate)
@@ -883,12 +946,10 @@ public partial class ModernRadio : Window, IRadioWidget
             _accent.Color = color;
             LogoGlow.BeginAnimation(GradientStop.ColorProperty, null);
             LogoGlow.Color = glow;
-            Tuner.InvalidateVisual();
             return;
         }
-        var anim = new ColorAnimation(color, TimeSpan.FromMilliseconds(700)) { EasingFunction = new QuadraticEase() };
-        anim.Completed += (_, _) => Tuner.InvalidateVisual();
-        _accent.BeginAnimation(SolidColorBrush.ColorProperty, anim);
+        _accent.BeginAnimation(SolidColorBrush.ColorProperty,
+            new ColorAnimation(color, TimeSpan.FromMilliseconds(700)) { EasingFunction = new QuadraticEase() });
         LogoGlow.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(glow, TimeSpan.FromMilliseconds(700)));
     }
 
@@ -936,15 +997,11 @@ public partial class ModernRadio : Window, IRadioWidget
     {
         switch (e.PropertyName)
         {
-            case nameof(WidgetViewModel.NeedlePosition):
-                Tuner.BeginAnimation(Controls.ModernTuner.PositionProperty,
-                    new DoubleAnimation(_vm.NeedlePosition, TimeSpan.FromMilliseconds(_vm.IsTuning ? 160 : 380))
-                    {
-                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-                    });
+            case nameof(WidgetViewModel.LcdKeys):
+                OnLcdKeysChanged();
                 break;
-            case nameof(WidgetViewModel.SecondPresetRow):
-                SizeScreen();
+            case nameof(WidgetViewModel.LcdLine):
+                ShowLcdLine();
                 break;
             case nameof(WidgetViewModel.DisplayStation):
                 UpdateLogo();
@@ -1084,12 +1141,6 @@ public partial class ModernRadio : Window, IRadioWidget
         try { DragMove(); } catch (InvalidOperationException) { }
     }
 
-    private void Back_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ButtonState != MouseButtonState.Pressed || e.Handled || _turning) return;
-        try { DragMove(); } catch (InvalidOperationException) { }
-    }
-
     private void Info_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2)
@@ -1186,7 +1237,8 @@ public partial class ModernRadio : Window, IRadioWidget
     private void Cover_Click(object sender, RoutedEventArgs e) => _art.FindAnother();
     private void SearchCover_Click(object sender, RoutedEventArgs e) => CoverSearchWindow.Open(this);
 
-    private void Tuner_MouseWheel(object sender, MouseWheelEventArgs e)
+    /// <summary>Scrolling over the LCD's numbers steps through the stations.</summary>
+    private void Stations_MouseWheel(object sender, MouseWheelEventArgs e)
     {
         _vm.Step(e.Delta > 0 ? 1 : -1);
         e.Handled = true;
@@ -1200,13 +1252,7 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (_turned || _turning)
-        {
-            // Turned around, the radio's controls are out of reach
-            if (e.Key == Key.Escape) TurnFrontAgain();
-            e.Handled = true;
-            return;
-        }
+        if (_batteries.TakesKey(e)) return;
         switch (e.Key)
         {
             case Key.Space: _vm.Power(); break;
@@ -1216,7 +1262,7 @@ public partial class ModernRadio : Window, IRadioWidget
             case Key.Down: _vm.ChangeVolume(-5); break;
             case Key.B: _vm.NextBand(); break;
             case Key.X: _vm.ToggleWeather(); break;
-            case Key.F: _vm.ToggleFavorite(); break;
+            case Key.F: _vm.ToggleSaved(); break;
             case Key.H: _vm.ToggleLike(); break;
             case Key.R: PlayRandom(); break;
             case Key.V: WidgetMenu.SetScreen(VisualizerMode ? "Art" : "Visualizer"); break;
@@ -1237,9 +1283,10 @@ public partial class ModernRadio : Window, IRadioWidget
             case Key.Escape when ScreenSetting == WholeRadio: WidgetMenu.SetScreen("Visualizer"); break;
             case Key.Escape when ScreenSetting == BesideArt: WidgetMenu.SetScreen("Art"); break;
             case Key.F11: App.Instance.ShowVisualizer(); break;
-            // The preset buttons
-            case >= Key.D1 and <= Key.D6: _vm.PressPresetKey(e.Key - Key.D1 + 1, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); break;
-            case >= Key.NumPad1 and <= Key.NumPad6: _vm.PressPresetKey(e.Key - Key.NumPad1 + 1, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); break;
+            // The LCD's presets, by number: 7, or 2 then 3
+            case >= Key.D0 and <= Key.D9 : _vm.TypePreset(e.Key - Key.D0); break;
+            case >= Key.NumPad0 and <= Key.NumPad9 : _vm.TypePreset(e.Key - Key.NumPad0); break;
+            case Key.Enter when _vm.FinishTyping(): break;
             default: return;
         }
         e.Handled = true;
@@ -1247,91 +1294,14 @@ public partial class ModernRadio : Window, IRadioWidget
 
     // ------------------------------------------------------------------ easter egg: new batteries
 
-    /// <summary>Clicks on the bare plate on each side of the radio that it takes to turn it around.</summary>
-    private const int KnocksToTurn = 10;
+    private readonly BatteryTrick _batteries;
 
-    /// <summary>A longer pause than this between clicks starts the count again.</summary>
-    private static readonly TimeSpan KnockGap = TimeSpan.FromSeconds(3);
-
-    /// <summary>Half a turn: from facing you to edge-on.</summary>
-    private static readonly Duration HalfTurn = TimeSpan.FromMilliseconds(260);
-
-    private int _leftKnocks, _rightKnocks;
-    private DateTime _lastKnock;
-    private bool _turned, _turning, _resumeAfterBatteries;
-    private int _turn;
-
-    /// <summary>
-    /// Counts clicks on the empty plate to the left and right of the radio. Ten on each side, in any order and
-    /// without a long pause, turns the radio around to show its back.
-    /// </summary>
+    /// <summary>A click on the bare plate beside the radio (not the units above or below it), for the easter egg.</summary>
     private bool Knock(MouseButtonEventArgs e)
     {
-        if (_turned || _turning) return false;
         var p = e.GetPosition(RadioPart);
-        bool left = p.X < 0, right = p.X > RadioPart.ActualWidth;
-        if (p.Y < 0 || p.Y > RadioPart.ActualHeight || !(left || right)) return false;
-        var now = DateTime.UtcNow;
-        if (now - _lastKnock > KnockGap) _leftKnocks = _rightKnocks = 0;
-        _lastKnock = now;
-        if (left) _leftKnocks++;
-        else _rightKnocks++;
-        if (_leftKnocks < KnocksToTurn || _rightKnocks < KnocksToTurn) return false;
-        _leftKnocks = _rightKnocks = 0;
-        TurnAround(toBack: true);
-        return true;
-    }
-
-    /// <summary>
-    /// Spins the radio about its upright axis: it narrows to its edge and darkens, the other side takes its place, and
-    /// it widens again. Back at the front, it plays again if new batteries cut the music.
-    /// </summary>
-    private void TurnAround(bool toBack)
-    {
-        if (_turning || _turned == toBack) return;
-        _turning = true;
-        int turn = ++_turn;
-        _backlight?.Dim(true);
-        if (toBack) PrepareBack();
-        var away = new DoubleAnimation(1, 0, HalfTurn) { EasingFunction = new SineEase { EasingMode = EasingMode.EaseIn } };
-        away.Completed += (_, _) =>
-        {
-            if (turn != _turn) return;
-            ShowSide(toBack);
-            var toward = new DoubleAnimation(0, 1, HalfTurn) { EasingFunction = new SineEase { EasingMode = EasingMode.EaseOut } };
-            toward.Completed += (_, _) =>
-            {
-                if (turn != _turn) return;
-                StopTurning();
-                _backlight?.Dim(false);
-                _turned = toBack;
-                if (!toBack) ResumeAfterBatteries();
-            };
-            Turn.BeginAnimation(ScaleTransform.ScaleXProperty, toward);
-            TurnShade.BeginAnimation(OpacityProperty, new DoubleAnimation(0.6, 0, HalfTurn));
-        };
-        Turn.BeginAnimation(ScaleTransform.ScaleXProperty, away);
-        // It lifts a little as it turns
-        Turn.BeginAnimation(ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(1, 0.95, HalfTurn) { AutoReverse = true, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
-        TurnShade.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.6, HalfTurn));
-    }
-
-    private void StopTurning()
-    {
-        Turn.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        Turn.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        TurnShade.BeginAnimation(OpacityProperty, null);
-        Turn.ScaleX = Turn.ScaleY = 1;
-        TurnShade.Opacity = 0;
-        _turning = false;
-    }
-
-    private void ShowSide(bool back)
-    {
-        // The front keeps its place in the layout, so the back is exactly the same size
-        Body.Visibility = back ? Visibility.Hidden : Visibility.Visible;
-        Back.Visibility = back ? Visibility.Visible : Visibility.Collapsed;
+        if (p.Y < 0 || p.Y > RadioPart.ActualHeight) return false;
+        return _batteries.Knock(left: p.X < 0, right: p.X > RadioPart.ActualWidth);
     }
 
     /// <summary>Gives the back the units on the radio now, where they sit, in the plate's own finish.</summary>
@@ -1349,40 +1319,6 @@ public partial class ModernRadio : Window, IRadioWidget
         }
         var s = App.Instance.Settings.Current;
         Back.Show(parts, new Size(Body.ActualWidth, Body.ActualHeight), s.VuMeterTheme, s.WidgetGrooves);
-    }
-
-    /// <summary>The first old battery came out: the music stops until the radio is turned back around.</summary>
-    private void CutPower()
-    {
-        _backlight?.Dim(true); // no batteries, no light
-
-        _resumeAfterBatteries = _vm.Player.IsActive;
-        if (_resumeAfterBatteries) _vm.Player.Stop();
-    }
-
-    private void ResumeAfterBatteries()
-    {
-        if (!_resumeAfterBatteries) return;
-        _resumeAfterBatteries = false;
-        if (!_vm.Player.IsActive) _vm.Power();
-    }
-
-    /// <summary>Esc, or the back's menu: the radio turns back around, whatever state its batteries are in.</summary>
-    private void TurnFrontAgain()
-    {
-        if (_turned && !_turning) TurnAround(toBack: false);
-    }
-
-    /// <summary>Facing front again at once, with no turn: for when the radio is hidden while it's turned around.</summary>
-    private void FaceFrontNow()
-    {
-        _turn++;
-        StopTurning();
-        _backlight?.Dim(false);
-        ShowSide(false);
-        Back.Reset();
-        _turned = false;
-        ResumeAfterBatteries();
     }
 
     private void Band_Click(object sender, RoutedEventArgs e)
@@ -1409,7 +1345,7 @@ public partial class ModernRadio : Window, IRadioWidget
     {
         e.Handled = true;
         // The radio's own font, like its other menus, not the key's icons
-        var menu = new ContextMenu { PlacementTarget = RecordKey, Placement = PlacementMode.Bottom, FontFamily = FontFamily, FontWeight = FontWeights.Normal };
+        var menu = new ContextMenu { PlacementTarget = sender as UIElement ?? LcdRecordKey, Placement = PlacementMode.Bottom, FontFamily = FontFamily, FontWeight = FontWeights.Normal };
         WidgetMenu.FillRecordMenu(menu, _vm);
         menu.IsOpen = true;
     }
@@ -1429,13 +1365,13 @@ public partial class ModernRadio : Window, IRadioWidget
     {
         var recorder = App.Instance.Recorder;
         bool on = recorder.IsRecording;
-        RecordDot.Fill = on ? RecordLit : RecordDim;
-        RecordDot.Opacity = on ? 1 : RecordDimOpacity;
-        RecordHalo.Opacity = on ? 1 : 0;
-        RecordKey.IsEnabled = on || _vm.Player.CurrentStation is not { IsLocal: true };
+        LcdRecordDot.Fill = on ? RecordLit : RecordDim;
+        LcdRecordDot.Opacity = on ? 1 : RecordDimOpacity;
+        LcdRecordHalo.Opacity = on ? 1 : 0;
+        LcdRecordKey.IsEnabled = on || _vm.Player.CurrentStation is not { IsLocal: true };
         // Changed in place, so the tip doesn't flicker as the time ticks on
-        if (RecordKey.ToolTip is not TextBlock tip) RecordKey.ToolTip = tip = new TextBlock();
-        tip.Text = on
+        if (LcdRecordKey.ToolTip is not TextBlock) LcdRecordKey.ToolTip = new TextBlock();
+        ((TextBlock)LcdRecordKey.ToolTip).Text = on
             ? $"Recording {recorder.Station?.Name} · {recorder.ElapsedText} · {Infrastructure.FileSizeConverter.Format(recorder.BytesWritten)}" +
               (recorder.Loop is { } loop ? $"\nErased and started over every {StreamRecorder.LoopText(loop)}" : "") +
               "\nClick to stop, right-click for more"
@@ -1453,14 +1389,14 @@ public partial class ModernRadio : Window, IRadioWidget
         if ((sender as FrameworkElement)?.DataContext is PresetKey key) _vm.PressPreset(key.Number);
     }
     private void Wx_Click(object sender, RoutedEventArgs e) => _vm.ToggleWeather();
-    private void Fav_Click(object sender, RoutedEventArgs e) => _vm.AddFavorite();
+    private void Save_Click(object sender, RoutedEventArgs e) => _vm.SaveStation();
     private void Like_Click(object sender, RoutedEventArgs e) => _vm.AddLike();
 
-    // A click only adds; a right-click on either takes it off the list (and doesn't open the radio's menu)
-    private void Fav_RightClick(object sender, ContextMenuEventArgs e)
+    // A click only saves or adds; a right-click on either removes it (and doesn't open the radio's menu)
+    private void Save_RightClick(object sender, ContextMenuEventArgs e)
     {
         e.Handled = true;
-        _vm.RemoveFavorite();
+        _vm.RemoveSaved();
     }
 
     private void Like_RightClick(object sender, ContextMenuEventArgs e)
@@ -1472,28 +1408,29 @@ public partial class ModernRadio : Window, IRadioWidget
     private void OnFavoriteNoted(object? sender, FavoriteNote note) => FavoriteCard.Show(this, RadioBody, Scale, note,
         new CardLook(LedScreen.Background, ScreenBezel.Background, 5, (Brush)FindResource("Ink"), Lit: false, Glass: true, Own: null));
 
-    /// <summary>The random key (and R): plays a station picked at random (yours, or the world's), or says why it can't.</summary>
+    /// <summary>The random key (and R): plays a station picked at random (a saved one, or the world's), or says why it can't.</summary>
     private void Random_Click(object sender, RoutedEventArgs e) => PlayRandom();
 
-    private async void PlayRandom()
+    /// <summary>Plays a station picked at random; or with the key held, one of your three-star stations, whatever it picks from.</summary>
+    private async void PlayRandom(bool top = false)
     {
         // With the visualizer in the controls' place, the notes go over its random key, the one in view
-        var key = _face switch { Face.WholeRadio => FillRandomKey, Face.BesideArt => PanelRandomKey, _ => RandomKey };
-        if (await _vm.PlayRandomAsync(note => RadioPresets.ShowRandomNote(key, note)) is { } why)
+        var key = _face switch { Face.WholeRadio => FillRandomKey, Face.BesideArt => PanelRandomKey, _ => LcdRandomKey };
+        if (await _vm.PlayRandomAsync(note => RadioPresets.ShowRandomNote(key, note), top) is { } why)
             RadioPresets.ShowRandomNote(key, why);
     }
 
-    /// <summary>Right-clicking a random key: its own window, to choose the countries it picks from.</summary>
+    /// <summary>Right-clicking a random key: its own window, to choose what it picks from.</summary>
     private void Random_MenuOpening(object sender, ContextMenuEventArgs e)
     {
         e.Handled = true;
-        RadioPresets.OpenRandomPicker(sender as FrameworkElement ?? RandomKey, _vm);
+        RadioPresets.OpenRandomPicker(sender as FrameworkElement ?? LcdRandomKey, _vm);
     }
 
     private void VolumeDown_Click(object sender, RoutedEventArgs e) => StepVolume(-5);
     private void VolumeUp_Click(object sender, RoutedEventArgs e) => StepVolume(5);
 
-    /// <summary>The mute key over the visualizer beside the album art: mutes the radio, or unmutes it.</summary>
+    /// <summary>The LCD's speaker, and the mute keys over the visualizer: a click mutes the radio, or unmutes it.</summary>
     private void Mute_Click(object sender, RoutedEventArgs e)
     {
         _vm.Player.IsMuted = !_vm.Player.IsMuted;
@@ -1501,7 +1438,7 @@ public partial class ModernRadio : Window, IRadioWidget
     }
 
     /// <summary>
-    /// The volume keys over the visualizer in the controls' place, which hides the fader: they turn it down or up a
+    /// The volume keys over the visualizer in the controls' place, which hides the LCD's: they turn it down or up a
     /// step, like ↓ and ↑, and the level shows beside them for a moment.
     /// </summary>
     private void StepVolume(int delta)
@@ -1523,21 +1460,23 @@ public partial class ModernRadio : Window, IRadioWidget
         note.BeginAnimation(OpacityProperty, show);
     }
 
-    // ------------------------------------------------------------------ the fader mutes
+    // ------------------------------------------------------------------ the volume bars mute
 
-    // The volume before a press on the fader, and whether that press unmuted the radio
+    // The volume before a press on the bars, and whether that press unmuted the radio
     private int _volumeBefore;
     private bool _pressUnmuted;
 
     /// <summary>
-    /// A double-click on the fader mutes the radio, at the volume it had before (the first click may have moved it). A
-    /// single press never mutes. While the radio is muted, a press unmutes it: on the knob, which can be dragged from
-    /// there, or elsewhere, leaving the volume where it was.
+    /// A double-click on the volume bars mutes the radio, at the volume it had before (the first click may have moved
+    /// it). A single press on them never mutes. While the radio is muted, a press unmutes it, leaving the volume where
+    /// it was. The speaker beside them is a key of its own, which mutes on a click.
     /// </summary>
-    private void Fader_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void LcdVolume_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (!VolumeFader.IsMouseOver) return;
+        if (LcdMuteKey.IsMouseOver) return;
         var player = _vm.Player;
+        // Beside the bars, a press sets no volume
+        if (!LcdVolumeBars.IsMouseOver) e.Handled = true;
         if (e.ClickCount == 2)
         {
             e.Handled = true;
@@ -1551,14 +1490,7 @@ public partial class ModernRadio : Window, IRadioWidget
         _pressUnmuted = player.IsMuted;
         if (!player.IsMuted) return;
         player.IsMuted = false;
-        e.Handled = !IsOnKnob(e.OriginalSource as DependencyObject, VolumeFader);
-    }
-
-    private static bool IsOnKnob(DependencyObject? element, Slider fader)
-    {
-        for (var d = element; d != null && !ReferenceEquals(d, fader); d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-            if (d is Thumb) return true;
-        return false;
+        e.Handled = true;
     }
 
     /// <summary>

@@ -35,8 +35,8 @@
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                            Visibility="{Binding SearchText, Converter={StaticResource InverseNullToVis}}" />
             </Grid>
-            <ComboBox Width="126" Margin="0,0,6,0" ItemsSource="{Binding LibraryOptions}" SelectedItem="{Binding SelectedLibrary}"
-                      ToolTip="Show the stations in your library, the ones that aren't, or both" DockPanel.Dock="Left"
+            <ComboBox Width="138" Margin="0,0,6,0" ItemsSource="{Binding LibraryOptions}" SelectedItem="{Binding SelectedLibrary}"
+                      ToolTip="Show your saved stations, the ones you haven't saved, or both" DockPanel.Dock="Left"
                       Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" />
             <ComboBox Width="150" Margin="0,0,6,0" ItemsSource="{Binding CountryOptions}" SelectedItem="{Binding SelectedCountry}"
                       ToolTip="Filter by country" DockPanel.Dock="Left" />
@@ -45,13 +45,13 @@
 
             <Button Style="{StaticResource ToolButton}" Tag="&#xE710;" Content="Add" Command="{Binding AddStationCommand}"
                     ToolTip="Add your own station by its stream address" DockPanel.Dock="Left" />
-            <Button Style="{StaticResource ToolButton}" Tag="&#xE734;" Content="Favorite" Command="{Binding ToggleFavoriteCommand}"
-                    ToolTip="Add or remove the selected stations from favorites" DockPanel.Dock="Left" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE74E;" Content="Save" Command="{Binding AddToLibraryCommand}"
+                    ToolTip="Save the selected stations" Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" DockPanel.Dock="Left" />
             <Button x:Name="AddToListButton" Style="{StaticResource ToolButton}" Tag="&#xE8FD;" Content="Add to list ▾" Click="AddToListButton_Click"
                     ToolTip="Put the selected stations in one of your lists" DockPanel.Dock="Left" />
             <Button Style="{StaticResource ToolButton}" Tag="&#xE70F;" Content="Edit" Command="{Binding EditCommand}" DockPanel.Dock="Left" />
             <Button Style="{StaticResource ToolButton}" Tag="&#xE74D;" Content="Remove" Command="{Binding DeleteCommand}"
-                    ToolTip="Remove the selected stations from your library (Del)" DockPanel.Dock="Left" />
+                    ToolTip="Remove the selected stations from your saved stations (Del)" DockPanel.Dock="Left" />
             <Button Style="{StaticResource IconButton}" Content="&#xE70E;" Command="{Binding MoveUpCommand}" ToolTip="Move up in this list"
                     Visibility="{Binding IsListSection, Converter={StaticResource BoolToVis}}" DockPanel.Dock="Left" />
             <Button Style="{StaticResource IconButton}" Content="&#xE70D;" Command="{Binding MoveDownCommand}" ToolTip="Move down in this list"
@@ -71,7 +71,7 @@
                                   Visibility="{Binding IsListSection, Converter={StaticResource BoolToVis}}" />
                         <MenuItem Header="Clear search and filters" Icon="&#xE71C;" Command="{Binding ClearFiltersCommand}" />
                         <MenuItem Header="{Binding ClearPlaysHeader}" Icon="&#xE74D;" Command="{Binding ClearPlaysCommand}"
-                                  ToolTip="Forget every station you've played. The stations in your library stay in it."
+                                  ToolTip="Forget every station you've played. Your saved stations stay."
                                   Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" />
                     </ContextMenu>
                 </Button.ContextMenu>
@@ -110,9 +110,7 @@
             <DataGrid.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Play" Icon="&#xE768;" InputGestureText="Enter" Command="{Binding PlayCommand}" FontWeight="SemiBold" />
-                    <MenuItem Header="Favorite" IsCheckable="True" IsChecked="{Binding SelectedStation.IsFavorite, Mode=OneWay}"
-                              Command="{Binding ToggleFavoriteCommand}" />
-                    <MenuItem Header="Add to library" Icon="&#xE710;" Command="{Binding AddToLibraryCommand}"
+                    <MenuItem Header="Save station" Icon="&#xE74E;" Command="{Binding AddToLibraryCommand}"
                               Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" />
                     <Separator />
                     <MenuItem Header="Add to list" Icon="&#xE8FD;" ItemsSource="{Binding Lists}"
@@ -126,23 +124,10 @@
                         </MenuItem.ItemContainerStyle>
                     </MenuItem>
                     <MenuItem Header="Add to a new list…" Icon="&#xE710;" Command="{Binding AddToNewListCommand}" />
-                    <!-- Favorites: the modern radio's preset buttons, 1 to 6 -->
-                    <MenuItem Header="Add to preset button" Icon="&#xE718;" ItemsSource="{Binding PresetChoices}"
-                              InputGestureText="{Binding PresetSummary}"
+                    <!-- The station's preset on the radio, in a window of its numbers -->
+                    <MenuItem Header="Preset on the radio…" Icon="&#xE718;" InputGestureText="{Binding PresetSummary}" Click="PresetMenu_Click"
                               Visibility="{Binding ShowsPresets, Converter={StaticResource BoolToVis}}"
-                              ToolTip="Put this station on one of the radio's preset buttons. Pick a ticked one to take it off. A station goes on one button at a time.">
-                        <MenuItem.ItemContainerStyle>
-                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-                                <Setter Property="Header" Value="{Binding Header}" />
-                                <Setter Property="InputGestureText" Value="{Binding Station}" />
-                                <Setter Property="IsCheckable" Value="True" />
-                                <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
-                                <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
-                                <Setter Property="Command" Value="{Binding DataContext.SetPresetCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                <Setter Property="CommandParameter" Value="{Binding Number}" />
-                            </Style>
-                        </MenuItem.ItemContainerStyle>
-                    </MenuItem>
+                              ToolTip="Put this station on one of the radio's presets, move it to another, or take it off" />
                     <MenuItem Header="Remove from this list" Icon="&#xE738;" Command="{Binding RemoveFromListCommand}"
                               Visibility="{Binding IsListSection, Converter={StaticResource BoolToVis}}" />
                     <Separator />
@@ -152,9 +137,9 @@
                     <MenuItem Header="Check if these stations work" Icon="&#xE9D5;" Command="{Binding CheckStatusCommand}" />
                     <Separator />
                     <MenuItem Header="{Binding ForgetHeader}" Icon="&#xE738;" Command="{Binding ForgetPlaysCommand}"
-                              ToolTip="Forget that you played it. A station in your library stays in it."
+                              ToolTip="Forget that you played it. A saved station stays saved."
                               Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" />
-                    <MenuItem Header="Remove from library" Icon="&#xE74D;" InputGestureText="Del" Command="{Binding DeleteCommand}" />
+                    <MenuItem Header="Remove from Saved stations" Icon="&#xE74D;" InputGestureText="Del" Command="{Binding DeleteCommand}" />
                 </ContextMenu>
             </DataGrid.ContextMenu>
             <DataGrid.Columns>
@@ -192,38 +177,70 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <DataGridTemplateColumn Header="★" Width="44" SortMemberPath="IsFavorite" infra:ColumnMemory.Name="Favorite (★)">
+                <!-- Saved stations: the radio's preset the station is on. Click it to give it another. -->
+                <DataGridTemplateColumn x:Name="PresetColumn" Header="Preset" Width="74" SortMemberPath="PresetOrder" infra:ColumnMemory.Offered="False">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource IconButton}" Width="32" Height="32" FontSize="14"
-                                    Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}"
-                                    Command="{Binding DataContext.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                                    CommandParameter="{Binding}" ToolTip="Favorite" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="Rating" Width="92" SortMemberPath="Rating">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <controls:StarRating Value="{Binding Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
-                                                 Margin="4,0" AutomationProperties.Name="Rating" Subject="station" />
+                            <Button Click="Preset_Click" Cursor="Hand" Focusable="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0"
+                                    ToolTip="{Binding PresetTip}" AutomationProperties.Name="{Binding PresetTip}">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd" Width="38" Height="26" CornerRadius="5" BorderThickness="1"
+                                                Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                            <TextBlock x:Name="Number" Text="{Binding Preset}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <!-- One the radio isn't showing now -->
+                                            <DataTrigger Binding="{Binding PresetShown}" Value="False">
+                                                <Setter TargetName="Number" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                <Setter TargetName="Number" Property="FontWeight" Value="Normal" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Preset}" Value="0">
+                                                <Setter TargetName="Number" Property="Text" Value="–" />
+                                                <Setter TargetName="Number" Property="FontWeight" Value="Normal" />
+                                                <Setter TargetName="Number" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                <Setter TargetName="Bd" Property="Background" Value="Transparent" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="Transparent" />
+                                            </DataTrigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            </Trigger>
+                                            <!-- On the selected row's accent color, the number takes the row's text color -->
+                                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                <Setter TargetName="Number" Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}" />
+                                            </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <!-- Recently played and Most played: whether the station is in the library -->
-                <DataGridTemplateColumn x:Name="LibraryColumn" Header="Library" Width="96" SortMemberPath="InLibrary" infra:ColumnMemory.Offered="False">
+                <DataGridTemplateColumn Header="Rating" Width="92" SortMemberPath="Rating">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <controls:StarRating Value="{Binding Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                 Margin="4,0" AutomationProperties.Name="Rating" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
+                <!-- Recently played and Most played: whether the station is saved -->
+                <DataGridTemplateColumn x:Name="SavedColumn" Header="Saved" Width="96" SortMemberPath="InLibrary" infra:ColumnMemory.Offered="False">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
                                 <TextBlock x:Name="Mark" Text="&#xE73E;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,6,0"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="Word" Text="Added" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="Word" Text="Saved" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding InLibrary}" Value="False">
                                     <Setter TargetName="Mark" Property="Visibility" Value="Hidden" />
-                                    <Setter TargetName="Word" Property="Text" Value="Not added" />
+                                    <Setter TargetName="Word" Property="Text" Value="Not saved" />
                                     <Setter TargetName="Word" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>

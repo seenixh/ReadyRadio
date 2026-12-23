@@ -47,7 +47,7 @@ public sealed class MapDeck : FrameworkElement
     private static readonly (Key Key, Rect Rect, string Name)[] Keys =
     {
         (Key.ZoomIn, ZoomInKey, "Zoom in"), (Key.ZoomOut, ZoomOutKey, "Zoom out"), (Key.World, WorldKey, "Show the whole world"),
-        (Key.Mine, MineKey, "Show your stations"), (Key.All, AllKey, "Show every station"),
+        (Key.Mine, MineKey, "Show your saved stations"), (Key.All, AllKey, "Show every station"),
         (Key.Language, LanguageKey, "Show only some languages"), (Key.Legend, LegendKey, "Key"),
         (Key.Visualizer, VisualizerKey, "Visualizer over the map, while the radio plays"),
         (Key.Lyrics, LyricsKey, "The song's lyrics over the visualizer"),

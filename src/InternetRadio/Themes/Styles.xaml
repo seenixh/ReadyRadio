@@ -28,15 +28,15 @@
     <infra:TimeSpanConverter x:Key="TimeSpanText" />
     <infra:EqualsConverter x:Key="Equals" />
     <infra:BoolToTextConverter x:Key="PlayGlyph" TrueText="&#xE71A;" FalseText="&#xE768;" />
-    <infra:BoolToTextConverter x:Key="FavGlyph" TrueText="&#xE735;" FalseText="&#xE734;" />
     <infra:BoolToTextConverter x:Key="HeartGlyph" TrueText="&#xEB52;" FalseText="&#xEB51;" />
     <!-- What the radio's station and song buttons do -->
-    <infra:BoolToTextConverter x:Key="StationListName" TrueText="Added to favorite station list" FalseText="Add to favorite station list" />
-    <infra:BoolToTextConverter x:Key="StationListTip" TrueText="Added to favorite station list&#10;Right click to remove." FalseText="Add to favorite station list&#10;Right click to remove." />
+    <infra:BoolToTextConverter x:Key="SaveStationName" TrueText="Station saved" FalseText="Save station" />
+    <infra:BoolToTextConverter x:Key="SaveStationTip" TrueText="Station saved&#10;Right click to remove." FalseText="Save station&#10;Right click to remove." />
+    <infra:BoolToTextConverter x:Key="SaveCurrentTip" TrueText="Station saved (Ctrl+D)&#10;Right click to remove." FalseText="Save station (Ctrl+D)&#10;Right click to remove." />
     <infra:SongTipConverter x:Key="SongListTip" />
     <infra:BoolToTextConverter x:Key="MuteGlyph" TrueText="&#xE74F;" FalseText="&#xE767;" />
     <infra:BoolToTextConverter x:Key="InLibraryGlyph" TrueText="&#xE73E;" FalseText="&#xE710;" />
-    <infra:BoolToTextConverter x:Key="InLibraryTip" TrueText="In your library" FalseText="Add to library" />
+    <infra:BoolToTextConverter x:Key="InLibraryTip" TrueText="Saved" FalseText="Save station" />
     <infra:BoolToTextConverter x:Key="PlayTip" TrueText="Stop (Ctrl+Space)" FalseText="Play (Ctrl+Space)" />
 
     <!-- Text -->

@@ -100,8 +100,7 @@
                 <ContextMenu>
                     <MenuItem Header="Play" Icon="&#xE768;" Command="{Binding PlayCommand}" FontWeight="SemiBold" />
                     <Separator />
-                    <MenuItem Header="Add to library" Icon="&#xE710;" Command="{Binding AddCommand}" />
-                    <MenuItem Header="Add to favorites" Icon="&#xE734;" Command="{Binding FavoriteCommand}" />
+                    <MenuItem Header="Save station" Icon="&#xE74E;" Command="{Binding AddCommand}" />
                     <Separator />
                     <MenuItem Header="Copy stream address" Icon="&#xE8C8;" Command="{Binding CopyUrlCommand}" />
                     <MenuItem Header="Open station website" Icon="&#xE774;" Command="{Binding OpenHomepageCommand}" />

@@ -154,6 +154,13 @@ public partial class MainWindow : Window
         _vm.Player.Seek(e.NewValue);
     }
 
+    /// <summary>Right-clicking the save button takes the station that's playing out of the saved ones.</summary>
+    private void SaveButton_RightClick(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        _vm.RemoveCurrent();
+    }
+
     private void SleepButton_Click(object sender, RoutedEventArgs e)
     {
         var menu = SleepButton.ContextMenu;

@@ -166,7 +166,7 @@ public sealed class DiscoverPageViewModel : ObservableObject
     }
 
     public bool HasSelection => _selectedResults.Count > 0 || _selectedResult != null;
-    public string SelectionText => _selectedResults.Count > 1 ? $"Add {_selectedResults.Count} selected" : "Add selected";
+    public string SelectionText => _selectedResults.Count > 1 ? $"Save {_selectedResults.Count} selected" : "Save selected";
 
     public bool ShowBulk { get => _showBulk; set => Set(ref _showBulk, value); }
     public bool IsBulkRunning { get => _isBulkRunning; private set => Set(ref _isBulkRunning, value); }
@@ -402,8 +402,8 @@ public sealed class DiscoverPageViewModel : ObservableObject
         }
         MarkInLibrary(Results);
         Status = added == 0
-            ? (items.Count == 1 ? "That station is already in your library." : "Those stations are already in your library.")
-            : $"Added {added:N0} station{(added == 1 ? "" : "s")} to your library" + (list != null ? $" and to \"{list.Name}\"." : ".");
+            ? (items.Count == 1 ? "That station is saved already." : "Those stations are saved already.")
+            : $"Saved {added:N0} station{(added == 1 ? "" : "s")}" + (list != null ? $" and added {(added == 1 ? "it" : "them")} to \"{list.Name}\"." : ".");
     }
 
     private async Task VoteAsync(RbStation? result)
@@ -431,7 +431,7 @@ public sealed class DiscoverPageViewModel : ObservableObject
             var local = await _directory.SearchAsync(new StationQuery { CountryCode = LocalCountryCode }, 0, 25);
             added += _library.AddStations(local.Select(i => i.ToStation()));
             MarkInLibrary(Results);
-            Status = $"Added {added:N0} popular stations to your library. Open \"All stations\" to see them.";
+            Status = $"Saved {added:N0} popular stations. They're on the Stations page, under Saved stations.";
         }
         finally
         {
@@ -469,7 +469,7 @@ public sealed class DiscoverPageViewModel : ObservableObject
             var what = max == 0
                 ? (query.HasFilters ? "every station matching your filters" : $"the entire directory (about {(_directorySize > 0 ? _directorySize.ToString("N0") : "50,000")} stations)")
                 : $"up to {max:N0} stations";
-            if (!Dialogs.Confirm($"Download {what} into your library?\n\nThis can take a minute. Stations you already have are skipped.", "Bulk download"))
+            if (!Dialogs.Confirm($"Download {what} into your saved stations?\n\nThis can take a minute. Stations you already have are skipped.", "Bulk download"))
                 return;
         }
 

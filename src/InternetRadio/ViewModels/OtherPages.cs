@@ -166,12 +166,12 @@ public sealed class HistoryPageViewModel : ObservableObject
         if (dialog.ShowDialog() != true) return;
         var csv = dialog.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
         var sb = new StringBuilder();
-        if (csv) sb.AppendLine("Time,Station,Title,Library");
+        if (csv) sb.AppendLine("Time,Station,Title,Station saved");
         // Every song kept (not just the ones the search and the Library box show); My music's only when they're kept
         foreach (var e in _app.Library.History.Where(e => KeepsMusic || !e.IsMusic))
         {
             sb.AppendLine(csv
-                ? $"{e.Time:yyyy-MM-dd HH:mm},\"{e.StationName.Replace("\"", "\"\"")}\",\"{e.Title.Replace("\"", "\"\"")}\",{(e.InLibrary ? "Added" : "Not added")}"
+                ? $"{e.Time:yyyy-MM-dd HH:mm},\"{e.StationName.Replace("\"", "\"\"")}\",\"{e.Title.Replace("\"", "\"\"")}\",{(e.InLibrary ? "Saved" : "Not saved")}"
                 : $"{e.Time:yyyy-MM-dd} {Clock.Time(e.Time)}  {e.StationName}  —  {e.Title}");
         }
         File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
@@ -263,14 +263,12 @@ public sealed class LikedPageViewModel : ObservableObject
         var csv = dialog.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
         static string Q(string? v) => $"\"{(v ?? "").Replace("\"", "\"\"")}\"";
         var sb = new StringBuilder();
-        if (csv) sb.AppendLine("Liked,Artist,Title,Album,Year,Station,As announced,Rating");
+        if (csv) sb.AppendLine("Liked,Artist,Title,Album,Year,Station,As announced");
         foreach (var s in _app.Liked.Songs)
         {
-            double stars = s.Rating;
             sb.AppendLine(csv
-                ? $"{s.Time:yyyy-MM-dd HH:mm},{Q(s.Artist)},{Q(s.Title)},{Q(s.Album)},{Q(s.Year)},{Q(s.StationName)},{Q(s.Line)},{(stars > 0 ? stars.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}"
-                : $"{s.Time:yyyy-MM-dd} {Clock.Time(s.Time)}  {SongText(s)}{(string.IsNullOrEmpty(s.AlbumText) ? "" : $"  ({s.AlbumText})")}  —  {s.StationName}" +
-                  (stars > 0 ? $"  ·  {Controls.StarRating.Describe(stars)}" : ""));
+                ? $"{s.Time:yyyy-MM-dd HH:mm},{Q(s.Artist)},{Q(s.Title)},{Q(s.Album)},{Q(s.Year)},{Q(s.StationName)},{Q(s.Line)}"
+                : $"{s.Time:yyyy-MM-dd} {Clock.Time(s.Time)}  {SongText(s)}{(string.IsNullOrEmpty(s.AlbumText) ? "" : $"  ({s.AlbumText})")}  —  {s.StationName}");
         }
         File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
     }
@@ -486,7 +484,7 @@ public sealed class RecordingsPageViewModel : ObservableObject
         ScheduleStations.Clear();
         var lib = _app.Library;
         var current = Player.CurrentStation is { IsLocal: false } c && lib.IsInLibrary(c) ? c : null;
-        var candidates = lib.Stations.Where(s => s.IsFavorite)
+        var candidates = lib.Stations.Where(s => s.Rating > 0).OrderByDescending(s => s.Rating).ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
             .Concat(lib.Stations.Where(s => s.LastPlayed != null).OrderByDescending(s => s.LastPlayed).Take(30))
             .Concat(lib.Stations.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase));
         if (current != null) candidates = candidates.Prepend(current);
@@ -758,13 +756,13 @@ public sealed class TimersPageViewModel : ObservableObject
         set { _alarm.StationId = value?.Id; SaveAlarm(); OnPropertyChanged(); }
     }
 
-    /// <summary>Called when the page is shown: offers favorites and recently played stations for the alarm.</summary>
+    /// <summary>Called when the page is shown: offers the stations with stars and the recently played ones for the alarm.</summary>
     public void Refresh()
     {
         Retime();
         AlarmStations.Clear();
         var lib = _app.Library;
-        var candidates = lib.Stations.Where(s => s.IsFavorite)
+        var candidates = lib.Stations.Where(s => s.Rating > 0).OrderByDescending(s => s.Rating).ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
             .Concat(lib.Stations.Where(s => s.LastPlayed != null).OrderByDescending(s => s.LastPlayed).Take(30))
             .Concat(lib.Stations.Take(50));
         if (AlarmStation is { } current) candidates = candidates.Prepend(current);
@@ -944,6 +942,12 @@ public sealed class SettingsPageViewModel : ObservableObject
         VuDome = new VuColorSetting(Controls.VuPart.Domes, () => VuLookKey, () => app.MainWindow);
         // So do the meters' Colors key and the radio's menu
         Views.WidgetMenu.VuColorsChanged += (_, _) => SyncVuColors();
+        // The radio's menu and its presets' windows change these
+        app.Presets.Changed += (_, _) =>
+        {
+            foreach (string name in new[] { nameof(SelectedWidgetStyle), nameof(IsModern), nameof(IsVintage), nameof(SelectedLcdCount), nameof(SelectedLcdColor), nameof(SecondPresetRow) })
+                OnPropertyChanged(name);
+        };
         // The radio's Weather menu changes the same settings, and the status follows the checks
         app.Alerts.Changed += (_, _) =>
         {
@@ -1007,7 +1011,7 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     public IReadOnlyList<FilterOption> WidgetStyles { get; } = new[]
     {
-        new FilterOption("Modern", "Modern"), new FilterOption("Vintage", "Vintage"),
+        new FilterOption("Modern LCD", "Modern"), new FilterOption("Vintage", "Vintage"),
     };
 
     public FilterOption? SelectedWidgetStyle
@@ -1015,10 +1019,33 @@ public sealed class SettingsPageViewModel : ObservableObject
         get => WidgetStyles.FirstOrDefault(o => o.Value == S.WidgetStyle) ?? WidgetStyles[0];
         set
         {
-            if (value?.Value == null || value.Value == S.WidgetStyle) return;
+            if (value?.Value == null || value == SelectedWidgetStyle) return;
             _app.SetWidgetStyle(value.Value);
             OnPropertyChanged(string.Empty);
         }
+    }
+
+    /// <summary>The number of presets on the LCD and its color are for the modern radio; the second row of buttons for the vintage one.</summary>
+    public bool IsModern => _app.Presets.OnLcd;
+
+    public bool IsVintage => !IsModern;
+
+    public IReadOnlyList<FilterOption> LcdCounts { get; } =
+        Services.PresetRules.LcdCounts.Select(n => new FilterOption($"{n} presets", $"{n}")).ToList();
+
+    public FilterOption? SelectedLcdCount
+    {
+        get => LcdCounts.FirstOrDefault(o => o.Value == $"{_app.Presets.LcdCount}");
+        set { if (value?.Value != null) _app.Presets.LcdCount = int.Parse(value.Value); }
+    }
+
+    public IReadOnlyList<FilterOption> LcdColors { get; } =
+        Views.WidgetMenu.LcdColors.Select(c => new FilterOption(c.Name, c.Key)).ToList();
+
+    public FilterOption? SelectedLcdColor
+    {
+        get => LcdColors.FirstOrDefault(o => o.Value == S.LcdColor) ?? LcdColors[0];
+        set { if (value?.Value != null) _app.SetLcdColor(value.Value); }
     }
 
     public IReadOnlyList<FilterOption> WidgetScreens { get; } = new[]
@@ -1832,7 +1859,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         set { S.WidgetTopmost = value; Save(); _app.RefreshWidgetLayout(); }
     }
 
-    /// <summary>The radio shows a second row of preset buttons (7 to 12).</summary>
+    /// <summary>The vintage radio shows a second row of preset buttons (7 to 12).</summary>
     public bool SecondPresetRow
     {
         get => _app.Presets.SecondRow;
@@ -1991,7 +2018,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         get
         {
             var lib = _app.Library;
-            return $"{lib.Stations.Count:N0} stations · {lib.FavoriteCount:N0} favorites · {lib.Lists.Count:N0} lists · {lib.History.Count:N0} songs in history";
+            return $"{lib.Stations.Count:N0} saved stations · {lib.Stations.Count(s => s.Rating > 0):N0} with stars · {lib.Lists.Count:N0} lists · {lib.History.Count:N0} songs in history";
         }
     }
 
@@ -2350,10 +2377,11 @@ public sealed class SettingsPageViewModel : ObservableObject
         try
         {
             var snapshot = _app.Library.Snapshot();
+            snapshot.Ratings = _app.StationRatings.ForBackup();
             PlaylistIO.Export(dialog.FileName, snapshot.Stations, snapshot);
             static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
             Dialogs.Info($"Backed up {Count(snapshot.Stations.Count, "station", "stations")}, {Count(snapshot.Lists.Count, "list", "lists")}, "
-                + $"{Count(snapshot.Played.Count, "played station that isn't in your library", "played stations that aren't in your library")} "
+                + $"{Count(snapshot.Played.Count, "played station that isn't saved", "played stations that aren't saved")} "
                 + $"and {Count(snapshot.History.Count, "song of the song history", "songs of the song history")}.");
         }
         catch (Exception ex)
@@ -2371,7 +2399,7 @@ public sealed class SettingsPageViewModel : ObservableObject
             var result = PlaylistIO.Import(dialog.FileName);
             if (result.Backup != null)
             {
-                Dialogs.Info(_app.Library.MergeBackup(result.Backup).Summary + " Nothing in your current library was removed.");
+                Dialogs.Info(_app.Library.MergeBackup(result.Backup).Summary + " Nothing you had was removed.");
             }
             else
             {
@@ -2520,7 +2548,7 @@ public sealed class SettingsPageViewModel : ObservableObject
     private void ClearLibrary()
     {
         int n = _app.Library.Stations.Count;
-        if (!Dialogs.Confirm($"Remove all {n:N0} stations from your library?\n\nYour lists will be emptied. Consider making a backup first.", "Clear library"))
+        if (!Dialogs.Confirm($"Remove all {n:N0} saved stations?\n\nYour lists and the radio's presets will be emptied. Consider making a backup first.", "Remove all stations"))
             return;
         _app.Player.Stop();
         _app.Library.RemoveStations(_app.Library.Stations.ToList());

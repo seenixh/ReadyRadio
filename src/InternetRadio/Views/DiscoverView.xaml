@@ -30,7 +30,7 @@
                 <StackPanel Margin="0,0,16,0">
                     <TextBlock Text="Welcome! Let's fill your radio." FontWeight="SemiBold" FontSize="14" />
                     <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,2,0,0"
-                               Text="Search below and press + to add stations to your library, or grab the most popular ones with one click. Use ▶ to preview any station first." />
+                               Text="Search below and press + to save stations, or grab the most popular ones with one click. Use ▶ to preview any station first." />
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -108,11 +108,11 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <ComboBox Width="150" Margin="0,0,6,0" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding SelectedSort}"
                               DisplayMemberPath="Display" ToolTip="Sort order" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource SoftButton}" Tag="&#xE710;" Content="{Binding SelectionText}" Command="{Binding AddCommand}" Margin="0,0,6,0"
-                            ToolTip="Add the selected stations to your library (Ctrl+click to select several)" />
+                    <Button Style="{StaticResource SoftButton}" Tag="&#xE74E;" Content="{Binding SelectionText}" Command="{Binding AddCommand}" Margin="0,0,6,0"
+                            ToolTip="Save the selected stations (Ctrl+click to select several)" />
                     <Button x:Name="AddToListButton" Style="{StaticResource SoftButton}" Tag="&#xE8FD;" Content="Add to list ▾" Margin="0,0,6,0"
-                            Click="AddToListButton_Click" ToolTip="Add the selected stations to your library and to a list" />
-                    <Button Style="{StaticResource SoftButton}" Tag="&#xE8B3;" Content="Add all shown" Command="{Binding AddAllCommand}" Margin="0,0,6,0" />
+                            Click="AddToListButton_Click" ToolTip="Save the selected stations and add them to a list" />
+                    <Button Style="{StaticResource SoftButton}" Tag="&#xE8B3;" Content="Save all shown" Command="{Binding AddAllCommand}" Margin="0,0,6,0" />
                     <Button Style="{StaticResource SoftButton}" Tag="&#xE896;" Content="Bulk download" Command="{Binding ToggleBulkCommand}"
                             ToolTip="Download hundreds or thousands of matching stations at once" />
                 </StackPanel>
@@ -132,7 +132,7 @@
                         <ComboBox Width="190" ItemsSource="{Binding BulkLimits}" SelectedItem="{Binding SelectedBulkLimit}" DisplayMemberPath="Display" Margin="0,0,16,6" />
                         <CheckBox Content="Also put them in a list called" IsChecked="{Binding BulkCreateList}" VerticalAlignment="Center" Margin="0,0,8,6" />
                         <TextBox Width="220" Text="{Binding BulkListName, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding BulkCreateList}" Margin="0,0,16,6" />
-                        <Button Style="{StaticResource AccentButton}" Tag="&#xE896;" Content="Download to library" Command="{Binding BulkDownloadCommand}" Margin="0,0,6,6" />
+                        <Button Style="{StaticResource AccentButton}" Tag="&#xE896;" Content="Download and save" Command="{Binding BulkDownloadCommand}" Margin="0,0,6,6" />
                         <Button Style="{StaticResource SoftButton}" Content="Stop" Command="{Binding CancelBulkCommand}" Margin="0,0,0,6"
                                 Visibility="{Binding IsBulkRunning, Converter={StaticResource BoolToVis}}" />
                     </WrapPanel>
@@ -159,7 +159,7 @@
                 <ContextMenu>
                     <MenuItem Header="Preview (play now)" Icon="&#xE768;" InputGestureText="Enter" Command="{Binding PreviewCommand}" FontWeight="SemiBold" />
                     <Separator />
-                    <MenuItem Header="Add to library" Icon="&#xE710;" Command="{Binding AddCommand}" />
+                    <MenuItem Header="Save station" Icon="&#xE74E;" Command="{Binding AddCommand}" />
                     <MenuItem Header="Add to list" Icon="&#xE8FD;" ItemsSource="{Binding Lists}"
                               Visibility="{Binding Lists.Count, Converter={StaticResource CountToVis}}">
                         <MenuItem.ItemContainerStyle>

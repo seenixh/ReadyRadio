@@ -7,15 +7,19 @@ using System.Windows.Media.Imaging;
 
 namespace InternetRadio.Controls;
 
-/// <summary>A unit on the modern radio, for drawing its back.</summary>
+/// <summary>A unit on the radio, for drawing its back.</summary>
 public enum BackUnit { Radio, Map, Meters, Spectrum, Equalizer, Lyrics }
 
+/// <summary>A piece of the vintage radio, seen from the front: the unit on it, where its back cover goes, and its outline.</summary>
+public sealed record BackPiece(BackUnit Unit, Rect Cover, Rect Outline, double Radius);
+
 /// <summary>
-/// The back of the modern radio, for the battery easter egg. It's the same plate in the same finish, with the back
-/// cover of each unit that's on the radio, mirrored left to right as when you turn a radio around. The radio's own
-/// back has vents, a rating label, an AC socket and a battery compartment: click its cover twice to open it, then
-/// click each of the six old D cells to put in a new one. When all six are new the cover closes by itself and
-/// <see cref="Finished"/> fires. Taking out the first old cell cuts the power (<see cref="PowerCut"/>).
+/// The back of the radio, for the battery easter egg. The modern radio's is the same plate in the same finish, with the
+/// back cover of each unit that's on the radio, mirrored left to right as when you turn a radio around. The vintage
+/// radio's is a piece for each unit, standing on its feet, and its wooden cabinet has a fiberboard back.
+/// The radio's own back has vents, terminals, a rating label, its power inlet and a battery compartment: click its cover
+/// twice to open it, then click each of the six old D cells to put in a new one. When all six are new the cover closes by
+/// itself and <see cref="Finished"/> fires. Taking out the first old cell cuts the power (<see cref="PowerCut"/>).
 /// </summary>
 public sealed class RadioBack : FrameworkElement
 {
@@ -25,12 +29,15 @@ public sealed class RadioBack : FrameworkElement
 
     // The static back (plate, covers, vents, labels) is drawn once and kept as a bitmap; the battery compartment is
     // drawn on its own layer, every frame while something moves.
+    private readonly DrawingVisual _cast = new(); // the shadow separate pieces cast
     private readonly DrawingVisual _shell = new();
     private readonly DrawingVisual _live = new();
     private readonly DrawingVisual _lights = new(); // the LED strip's lights, when the backlight is on
     private Backlight? _light;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private (BackUnit Unit, Rect Bounds)[] _parts = Array.Empty<(BackUnit, Rect)>();
+    private BackPiece[] _pieces = Array.Empty<BackPiece>(); // the vintage radio's; the modern radio is one plate
+    private Plastic _plastic = Black;
     private string _themeKey = VuTheme.All[0].Key;
     private bool _grooves;
 
@@ -51,6 +58,10 @@ public sealed class RadioBack : FrameworkElement
     public RadioBack()
     {
         _shell.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
+        _cast.CacheMode = new BitmapCache();
+        // The vintage radio's pieces' own shadow
+        _cast.Effect = Frozen(new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 20, ShadowDepth = 6, Direction = 270, Opacity = 0.55 });
+        AddVisualChild(_cast);
         AddVisualChild(_shell);
         AddVisualChild(_lights);
         AddVisualChild(_live);
@@ -89,15 +100,15 @@ public sealed class RadioBack : FrameworkElement
     /// <summary>An old cell has come out, so the radio lost its power.</summary>
     public bool IsPowerCut => _powerCut;
 
-    protected override int VisualChildrenCount => 3;
+    protected override int VisualChildrenCount => 4;
 
-    protected override Visual GetVisualChild(int index) => index switch { 0 => _shell, 1 => _lights, _ => _live };
+    protected override Visual GetVisualChild(int index) => index switch { 0 => _cast, 1 => _shell, 2 => _lights, _ => _live };
 
     protected override Size MeasureOverride(Size availableSize) => new(0, 0);
 
     /// <summary>
-    /// Sets up the back for the units on the radio now, given where they sit on the front plate, and puts the cover
-    /// on with six old cells inside.
+    /// Sets up the modern radio's back for the units on it now, given where they sit on the front plate, and puts the
+    /// cover on with six old cells inside.
     /// </summary>
     public void Show(IEnumerable<(BackUnit Unit, Rect Bounds)> parts, Size size, string themeKey, bool grooves)
     {
@@ -106,8 +117,26 @@ public sealed class RadioBack : FrameworkElement
         // Turned around, what was on the left is on the right
         _parts = parts.Select(p => (p.Unit, new Rect(size.Width - p.Bounds.Right, p.Bounds.Y, p.Bounds.Width, p.Bounds.Height)))
             .OrderBy(p => p.Item2.Y).ToArray();
+        _pieces = Array.Empty<BackPiece>();
+        _plastic = Black;
         _themeKey = themeKey;
         _grooves = grooves;
+        Reset();
+        DrawShell(size);
+        DrawLights();
+    }
+
+    /// <summary>Sets up the vintage radio's back the same way, for the pieces it's made of now.</summary>
+    public void Show(IEnumerable<BackPiece> pieces, Size size, string themeKey)
+    {
+        Width = size.Width;
+        Height = size.Height;
+        Rect Turned(Rect r) => new(size.Width - r.Right, r.Y, r.Width, r.Height);
+        _pieces = pieces.Select(p => p with { Cover = Turned(p.Cover), Outline = Turned(p.Outline) }).OrderBy(p => p.Outline.Y).ToArray();
+        _parts = _pieces.Select(p => (p.Unit, p.Cover)).ToArray();
+        _plastic = Bakelite;
+        _themeKey = themeKey;
+        _grooves = false;
         Reset();
         DrawShell(size);
         DrawLights();
@@ -379,7 +408,7 @@ public sealed class RadioBack : FrameworkElement
     {
         var face = new Rect(r.X, r.Y, r.Width, r.Height);
         dc.DrawRoundedRectangle(Brush(0x70, 0, 0, 0), null, new Rect(face.X, face.Y + 1.5, face.Width, face.Height), 6, 6);
-        dc.DrawRoundedRectangle(Frozen(new LinearGradientBrush(Rgb(0x303034), Rgb(0x1C1C1F), 90)), null, face, 6, 6);
+        dc.DrawRoundedRectangle(Shade(_plastic.Face), null, face, 6, 6);
         dc.DrawRoundedRectangle(Grain, null, face, 6, 6);
         if (hover) dc.DrawRoundedRectangle(Brush(0x12, 255, 255, 255), null, face, 6, 6);
         dc.DrawRoundedRectangle(null, Pen(0x30, 255, 255, 255, 1), new Rect(face.X + 0.5, face.Y + 0.5, face.Width - 1, face.Height - 1), 5.5, 5.5);
@@ -390,7 +419,7 @@ public sealed class RadioBack : FrameworkElement
         {
             double cx = Math.Round(face.X + face.Width * fx);
             var tab = new Rect(cx - 15, face.Y - 7, 30, 13);
-            dc.DrawRoundedRectangle(Frozen(new LinearGradientBrush(Rgb(0x3A3A3E), Rgb(0x222225), 90)), Pen(0xA0, 0, 0, 0, 0.8), tab, 2, 2);
+            dc.DrawRoundedRectangle(Shade(_plastic.Tab), Pen(0xA0, 0, 0, 0, 0.8), tab, 2, 2);
             dc.DrawLine(Pen(0x38, 255, 255, 255, 1), new Point(tab.X + 2, tab.Y + 0.5), new Point(tab.Right - 2, tab.Y + 0.5));
             for (int i = 0; i < 3; i++)
             {
@@ -398,11 +427,11 @@ public sealed class RadioBack : FrameworkElement
                 dc.DrawLine(Pen(0xB0, 0, 0, 0, 1), new Point(cx - 11, y), new Point(cx + 11, y));
                 dc.DrawLine(Pen(0x22, 255, 255, 255, 1), new Point(cx - 11, y + 1), new Point(cx + 11, y + 1));
             }
-            Emboss(dc, "PUSH ▼", 8.5, new Point(cx, face.Y + 34), Molded, center: true, bold: true);
+            Emboss(dc, "PUSH ▼", 8.5, new Point(cx, face.Y + 34), _plastic.Molded, center: true, bold: true);
         }
 
-        Emboss(dc, "6 × 1.5V   D (LR20)", 10, new Point(face.X + face.Width / 2, face.Y + 60), Molded, center: true, bold: true);
-        Emboss(dc, "CAUTION", 15, new Point(face.X + face.Width / 2, face.Y + 92), Molded, center: true, bold: true);
+        Emboss(dc, "6 × 1.5V   D (LR20)", 10, new Point(face.X + face.Width / 2, face.Y + 60), _plastic.Molded, center: true, bold: true);
+        Emboss(dc, "CAUTION", 15, new Point(face.X + face.Width / 2, face.Y + 92), _plastic.Molded, center: true, bold: true);
         string[] lines =
         {
             "Insert the batteries the right way round (+ and −).",
@@ -410,23 +439,23 @@ public sealed class RadioBack : FrameworkElement
             "Take the batteries out if the radio won't be used for a long time.",
         };
         for (int i = 0; i < lines.Length; i++)
-            Emboss(dc, lines[i], 8.5, new Point(face.X + face.Width / 2, face.Y + 117 + i * 15), Molded, center: true);
+            Emboss(dc, lines[i], 8.5, new Point(face.X + face.Width / 2, face.Y + 117 + i * 15), _plastic.Molded, center: true);
     }
 
     /// <summary>The open cover hanging from its hinge: its inside, and the latches at its far edge.</summary>
-    private static void DrawFlap(DrawingContext dc, Rect door, double height)
+    private void DrawFlap(DrawingContext dc, Rect door, double height)
     {
         if (height < 0.5) return;
         var flap = new Rect(door.X, door.Bottom, door.Width, height);
         dc.DrawRectangle(Brush(0x80, 0, 0, 0), null, new Rect(flap.X + 2, flap.Y + 2, flap.Width - 4, height + 3));
-        dc.DrawRoundedRectangle(Frozen(new LinearGradientBrush(Rgb(0x141416), Rgb(0x26262A), 90)), Pen(0xA0, 0, 0, 0, 0.8), flap, 3, 3);
+        dc.DrawRoundedRectangle(Shade(_plastic.Inside), Pen(0xA0, 0, 0, 0, 0.8), flap, 3, 3);
         dc.DrawRoundedRectangle(Grain, null, flap, 3, 3);
         if (height > 10)
         {
             foreach (double fx in new[] { 0.28, 0.72 })
             {
                 double cx = Math.Round(door.X + door.Width * fx);
-                dc.DrawRoundedRectangle(Frozen(new LinearGradientBrush(Rgb(0x2E2E32), Rgb(0x18181A), 90)), Pen(0xA0, 0, 0, 0, 0.8),
+                dc.DrawRoundedRectangle(Shade(_plastic.Tab), Pen(0xA0, 0, 0, 0, 0.8),
                     new Rect(cx - 15, flap.Bottom - 4, 30, 8), 2, 2);
             }
         }
@@ -626,29 +655,50 @@ public sealed class RadioBack : FrameworkElement
         if (size.Width < 1 || size.Height < 1) return;
         var all = new Rect(size);
         var theme = VuTheme.Find(_themeKey);
+        _leds.Clear();
+        _strips.Clear();
+        _patches = Array.Empty<LightPatch>();
+        using (var cast = _cast.RenderOpen())
+            foreach (var piece in _pieces) cast.DrawRoundedRectangle(Brush(0xFF, 0x2A, 0x16, 0x0A), null, piece.Outline, piece.Radius, piece.Radius);
+        if (_pieces.Length > 0)
+        {
+            foreach (var piece in _pieces) BrushedPlate.DrawFeet(dc, piece.Outline, Brush(0xFF, 0x1E, 0x10, 0x09));
+            foreach (var piece in _pieces)
+            {
+                // The cabinet is its own walnut unless a finish is chosen
+                bool cabinet = piece.Unit == BackUnit.Radio;
+                BrushedPlate.Draw(dc, piece.Outline, theme, piece.Radius, screws: false, own: cabinet ? PanelFinish.Find(PanelFinish.CabinetKey) : null);
+                if (cabinet) DrawCabinetBack(dc, piece.Cover);
+                else DrawBackCover(dc, piece.Unit, piece.Cover);
+                DrawStrip(dc, piece.Outline, Math.Max(StripCorner, piece.Radius - StripInset), piece.Cover.Bottom);
+            }
+            return;
+        }
         BrushedPlate.Draw(dc, all, theme, VuMeterDeck.WindowRadius, screws: false, _parts.Select(p => p.Bounds).ToList());
         foreach (var (unit, bounds) in _parts) DrawBackCover(dc, unit, bounds);
         if (_grooves && _parts.Length > 1) DrawGrooves(dc, all, VuMeterDeck.PlateFor(theme.Plate));
-        DrawStrip(dc, size);
+        DrawStrip(dc, all, StripCorner, _parts.Length > 0 ? _parts.Max(p => p.Bounds.Bottom) : all.Bottom - 20);
     }
 
     // ------------------------------------------------------------------ the LED strip
 
-    // A white strip around the edge of the back, between the edge and the units' covers, in DIPs at full size
+    // A white strip around the edge of the back (of each piece), between the edge and the units' covers, in DIPs at full size
     private const double StripInset = 7.5, StripWidth = 9, StripCorner = 7, LedPitch = 13, LedSize = 5.4, StripGap = 11;
     private readonly List<Point> _leds = new();
+    private readonly List<(Rect Place, double Corner, int First, int Count)> _strips = new(); // and which LEDs are on each
 
     /// <summary>
     /// A self-adhesive LED strip run around the edge of the back: LED chips, a resistor after every few, copper pads
     /// where it can be cut, and a connector at the bottom where its two ends meet, with its wires going in through a
-    /// grommet.
+    /// grommet in the cover above it, whose lower edge is <paramref name="coverBottom"/>.
     /// </summary>
-    private void DrawStrip(DrawingContext dc, Size size)
+    private void DrawStrip(DrawingContext dc, Rect place, double corner, double coverBottom)
     {
-        _leds.Clear();
-        _patches = Array.Empty<LightPatch>();
-        double w = size.Width, h = size.Height, i = StripInset, r = StripCorner, mid = Math.Round(w / 2);
+        double w = place.Width, h = place.Height, i = StripInset, r = corner, mid = Math.Round(w / 2);
         if (w < 80 || h < 80) return;
+        int first = _leds.Count;
+        var at = (Vector)place.TopLeft;
+        dc.PushTransform(Frozen(new TranslateTransform(at.X, at.Y)));
 
         // Its path: from the connector along the bottom to the right, round the radio, and back to the connector
         var runs = new (Point From, Point To)[]
@@ -680,8 +730,7 @@ public sealed class RadioBack : FrameworkElement
         dc.DrawGeometry(null, Pen(0xFF, 0xF6, 0xF6, 0xF7, StripWidth - 1.2), path);
 
         // The connector where the two ends meet, and its wires going in through a grommet in the cover above it
-        double lowest = _parts.Length > 0 ? _parts.Max(p => p.Bounds.Bottom) : h - 20;
-        var grommet = new Point(mid, Math.Min(lowest - 1, h - i - 14));
+        var grommet = new Point(mid, Math.Min(coverBottom - at.Y - 1, h - i - 14));
         dc.DrawEllipse(Frozen(new RadialGradientBrush(Rgb(0x2A2A2E), Rgb(0x0C0C0D))), Pen(0x90, 0, 0, 0, 0.8), grommet, 5, 5);
         dc.DrawEllipse(Brush(0xFF, 0x02, 0x02, 0x02), null, grommet, 2.6, 2.6);
         foreach (var (dx, color) in new[] { (-1.6, 0xD8312E), (1.6, 0x1A1A1C) })
@@ -721,11 +770,45 @@ public sealed class RadioBack : FrameworkElement
                     continue;
                 }
                 DrawChip(dc, c);
-                _leds.Add(c);
+                _leds.Add(c + at);
                 if (slot % 6 == 1 && k + 1 < count)
                     DrawResistor(dc, c + along * (LedPitch / 2), along);
             }
         }
+
+        // Round a wide corner, such as the wooden cabinet's, the strip has its chips and traces too
+        if (r > LedPitch)
+        {
+            var corners = new[] { new Point(w - i - r, h - i - r), new Point(w - i - r, i + r), new Point(i + r, i + r), new Point(i + r, h - i - r) };
+            for (int k = 0; k < corners.Length; k++)
+            {
+                double from = 90 - 90 * k; // degrees, clockwise from the right; each corner runs a quarter turn back from here
+                Point On(double degrees, double radius) =>
+                    corners[k] + new Vector(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180)) * radius;
+                foreach (double side in new[] { -3.0, 3.0 })
+                {
+                    var trace = new StreamGeometry();
+                    using (var ctx = trace.Open())
+                    {
+                        ctx.BeginFigure(On(from, r + side), false, false);
+                        ctx.ArcTo(On(from - 90, r + side), new Size(r + side, r + side), 0, false, SweepDirection.Counterclockwise, true, false);
+                    }
+                    dc.DrawGeometry(null, Pen(0x55, 0xC8, 0x9A, 0x50, 0.6), Frozen(trace));
+                }
+                int chips = Math.Max(1, (int)Math.Round(r * Math.PI / 2 / LedPitch));
+                for (int n = 0; n < chips; n++)
+                {
+                    double degrees = from - (n + 0.5) * 90 / chips;
+                    var c = On(degrees, r);
+                    dc.PushTransform(Frozen(new RotateTransform(degrees, c.X, c.Y)));
+                    DrawChip(dc, c);
+                    dc.Pop();
+                    _leds.Add(c + at);
+                }
+            }
+        }
+        dc.Pop();
+        _strips.Add((place, corner, first, _leds.Count - first));
     }
 
     /// <summary>An RGB LED chip, unlit: a white housing round a pale yellow lens.</summary>
@@ -775,7 +858,7 @@ public sealed class RadioBack : FrameworkElement
         dc.DrawLine(dash, c - across * 4.2, c + across * 4.2);
     }
 
-    // The strip's light, kept in small bitmaps along the four edges: each LED's lens and the glow it spills on the
+    // The strip's light, kept in small bitmaps along its four edges: each LED's lens and the glow it spills on the
     // strip and the plate. Worked out once per pixel (which LEDs light it, and how much), so a frame is only a fill
     // of those pixels, and the bitmaps change in place without anything being drawn again.
 
@@ -900,73 +983,80 @@ public sealed class RadioBack : FrameworkElement
         bitmap.WritePixels(new Int32Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight), buffer, bitmap.PixelWidth * 4, 0);
     }
 
-    /// <summary>Works out, for each pixel near the edge, which LEDs light it and how much.</summary>
+    /// <summary>Works out, for each pixel near a strip, which of its LEDs light it and how much.</summary>
     private void BuildPatches()
     {
-        double w = Width, h = Height, band = Math.Ceiling(Band + 1);
-        var places = new[]
-        {
-            new Rect(0, 0, w, band), new Rect(0, h - band, w, band),
-            new Rect(0, band, band, h - 2 * band), new Rect(w - band, band, band, h - 2 * band),
-        };
         var patches = new List<LightPatch>();
-        foreach (var place in places)
+        foreach (var (strip, corner, firstLed, count) in _strips)
         {
-            int pw = (int)Math.Round(place.Width * _density), ph = (int)Math.Round(place.Height * _density);
-            if (pw < 1 || ph < 1) continue;
-            var pixel = new List<int>();
-            var near = new List<short>();
-            var next = new List<short>();
-            var nearGlow = new List<float>();
-            var nextGlow = new List<float>();
-            var lens = new List<float>();
-            var hot = new List<float>();
-            for (int py = 0; py < ph; py++)
-            {
-                for (int px = 0; px < pw; px++)
-                {
-                    double x = place.X + (px + 0.5) / _density, y = place.Y + (py + 0.5) / _density;
-                    int first = -1, second = -1;
-                    double d1 = double.MaxValue, d2 = double.MaxValue;
-                    for (int i = 0; i < _leds.Count; i++)
-                    {
-                        double dx = _leds[i].X - x, dy = _leds[i].Y - y;
-                        if (Math.Abs(dx) > Reach || Math.Abs(dy) > Reach) continue;
-                        double d = Math.Sqrt(dx * dx + dy * dy);
-                        if (d < d1)
-                        {
-                            second = first;
-                            d2 = d1;
-                            first = i;
-                            d1 = d;
-                        }
-                        else if (d < d2)
-                        {
-                            second = i;
-                            d2 = d;
-                        }
-                    }
-                    if (first < 0 || d1 >= Reach) continue;
-                    pixel.Add(py * pw + px);
-                    near.Add((short)first);
-                    nearGlow.Add(Glow(d1));
-                    bool both = second >= 0 && d2 < Reach;
-                    next.Add(both ? (short)second : (short)-1);
-                    nextGlow.Add(both ? Glow(d2) : 0);
-                    lens.Add((float)Math.Clamp((LensRadius - d1) * _density + 0.5, 0, 1));
-                    hot.Add((float)Math.Clamp((HotRadius - d1) * _density + 0.5, 0, 1));
-                }
-            }
-            var bitmap = new WriteableBitmap(pw, ph, 96.0 * _density, 96.0 * _density, PixelFormats.Pbgra32, null);
-            patches.Add(new LightPatch
-            {
-                Bitmap = bitmap, Place = place, Pixel = pixel.ToArray(), Near = near.ToArray(), Next = next.ToArray(),
-                NearGlow = nearGlow.ToArray(), NextGlow = nextGlow.ToArray(), Lens = lens.ToArray(), Hot = hot.ToArray(),
-                Buffer = new int[pw * ph],
-            });
+            // Round a wide corner, the strip comes further in from the edges
+            double band = Math.Ceiling(Band + 1 + (corner > LedPitch ? corner * (1 - Math.Sqrt(0.5)) : 0));
+            double w = strip.Width, h = strip.Height;
+            foreach (var place in new[]
+                     {
+                         new Rect(strip.X, strip.Y, w, band), new Rect(strip.X, strip.Bottom - band, w, band),
+                         new Rect(strip.X, strip.Y + band, band, h - 2 * band), new Rect(strip.Right - band, strip.Y + band, band, h - 2 * band),
+                     })
+                AddPatch(patches, place, firstLed, count);
         }
         _patches = patches.ToArray();
         RenderOptions.SetBitmapScalingMode(_lights, BitmapScalingMode.Linear);
+    }
+
+    private void AddPatch(List<LightPatch> patches, Rect place, int firstLed, int count)
+    {
+        int pw = (int)Math.Round(place.Width * _density), ph = (int)Math.Round(place.Height * _density);
+        if (pw < 1 || ph < 1) return;
+        var pixel = new List<int>();
+        var near = new List<short>();
+        var next = new List<short>();
+        var nearGlow = new List<float>();
+        var nextGlow = new List<float>();
+        var lens = new List<float>();
+        var hot = new List<float>();
+        for (int py = 0; py < ph; py++)
+        {
+            for (int px = 0; px < pw; px++)
+            {
+                double x = place.X + (px + 0.5) / _density, y = place.Y + (py + 0.5) / _density;
+                int first = -1, second = -1;
+                double d1 = double.MaxValue, d2 = double.MaxValue;
+                for (int i = firstLed; i < firstLed + count; i++)
+                {
+                    double dx = _leds[i].X - x, dy = _leds[i].Y - y;
+                    if (Math.Abs(dx) > Reach || Math.Abs(dy) > Reach) continue;
+                    double d = Math.Sqrt(dx * dx + dy * dy);
+                    if (d < d1)
+                    {
+                        second = first;
+                        d2 = d1;
+                        first = i;
+                        d1 = d;
+                    }
+                    else if (d < d2)
+                    {
+                        second = i;
+                        d2 = d;
+                    }
+                }
+                if (first < 0 || d1 >= Reach) continue;
+                pixel.Add(py * pw + px);
+                near.Add((short)first);
+                nearGlow.Add(Glow(d1));
+                bool both = second >= 0 && d2 < Reach;
+                next.Add(both ? (short)second : (short)-1);
+                nextGlow.Add(both ? Glow(d2) : 0);
+                lens.Add((float)Math.Clamp((LensRadius - d1) * _density + 0.5, 0, 1));
+                hot.Add((float)Math.Clamp((HotRadius - d1) * _density + 0.5, 0, 1));
+            }
+        }
+        var bitmap = new WriteableBitmap(pw, ph, 96.0 * _density, 96.0 * _density, PixelFormats.Pbgra32, null);
+        patches.Add(new LightPatch
+        {
+            Bitmap = bitmap, Place = place, Pixel = pixel.ToArray(), Near = near.ToArray(), Next = next.ToArray(),
+            NearGlow = nearGlow.ToArray(), NextGlow = nextGlow.ToArray(), Lens = lens.ToArray(), Hot = hot.ToArray(),
+            Buffer = new int[pw * ph],
+        });
 
         // A soft spill of light, strongest at the LED and gone by the edge of its reach
         static float Glow(double d) => (float)(0.85 * Math.Pow(Math.Max(0, 1 - d / Reach), 1.1));
@@ -1012,6 +1102,163 @@ public sealed class RadioBack : FrameworkElement
             case BackUnit.Equalizer: DrawEqualizerBack(dc, b); break;
             case BackUnit.Lyrics: DrawLyricsBack(dc, b); break;
         }
+    }
+
+    /// <summary>
+    /// The back of the vintage radio's wooden cabinet: a board of brown fiber screwed on inside it, with rows of holes
+    /// for the valves' heat, terminals for an aerial and a record player, a paper label and the cord, coiled and tied.
+    /// </summary>
+    private void DrawCabinetBack(DrawingContext dc, Rect b)
+    {
+        // The board, sunk a little into the wood
+        dc.DrawRoundedRectangle(Brush(0xFF, 0x14, 0x0A, 0x05), null, Rect.Inflate(b, 1.5, 1.5), 19, 19);
+        dc.DrawRoundedRectangle(Frozen(new LinearGradientBrush(Rgb(0x6A4E34), Rgb(0x4B3421), 90)), null, b, 18, 18);
+        dc.DrawRoundedRectangle(Grain, null, b, 18, 18);
+        dc.DrawRoundedRectangle(null, Pen(0x26, 255, 230, 190, 1), new Rect(b.X + 0.5, b.Y + 0.5, b.Width - 1, b.Height - 1), 17.5, 17.5);
+        var rng = new Random(29);
+        double middle = Math.Round(b.X + b.Width / 2);
+        foreach (var p in new[] { new Point(b.X + 15, b.Y + 15), new Point(b.Right - 15, b.Y + 15), new Point(b.X + 15, b.Bottom - 15), new Point(b.Right - 15, b.Bottom - 15) })
+        {
+            // A brass cup washer under each screw
+            dc.DrawEllipse(Frozen(new RadialGradientBrush(Rgb(0xE8C98A), Rgb(0x80602C))), Pen(0x90, 0, 0, 0, 0.8), p, 6.4, 6.4);
+            VuMeterDeck.DrawScrew(dc, p, true, rng.NextDouble() * 180);
+        }
+
+        // The holes, in staggered rows across the top
+        var door = DoorRect;
+        double holesTop = b.Y + 15, holesBottom = door.Y - 17;
+        int rows = Math.Max(1, (int)((holesBottom - holesTop) / 12) + 1);
+        for (int row = 0; row < rows; row++)
+        {
+            double y = holesTop + row * 12;
+            for (double dx = row % 2 == 0 ? 0 : 7; dx <= b.Width / 2 - 40; dx += 14)
+            {
+                foreach (double x in dx == 0 ? new[] { middle } : new[] { middle - dx, middle + dx })
+                {
+                    dc.DrawEllipse(Brush(0x40, 255, 230, 190), null, new Point(x, y + 0.8), 3.9, 3.9);
+                    dc.DrawEllipse(Brush(0xFF, 0x0C, 0x07, 0x04), null, new Point(x, y), 3.7, 3.7);
+                }
+            }
+        }
+
+        // The recess the battery cover sits in
+        dc.DrawRoundedRectangle(Brush(0xFF, 0x12, 0x0A, 0x05), null, Rect.Inflate(door, 3, 3), 8, 8);
+
+        // To the left: the aerial and earth terminals, and the record player's sockets under them
+        double left = Math.Round(b.X + 12), leftWidth = Math.Round(door.X - 13 - left);
+        var terminals = new Rect(left, door.Y + 4, leftWidth, 80);
+        DrawFiberStrip(dc, terminals);
+        foreach (var (fx, name) in new[] { (0.28, "AERIAL"), (0.74, "EARTH") })
+        {
+            var c = new Point(terminals.X + terminals.Width * fx, terminals.Y + 35);
+            DrawThumbNut(dc, c);
+            Print(dc, name, 6.8, new Point(c.X, terminals.Bottom - 17));
+        }
+        var phono = new Rect(left, door.Bottom - 80, leftWidth, 76);
+        DrawFiberStrip(dc, phono);
+        foreach (double fx in new[] { 0.3, 0.7 })
+        {
+            var c = new Point(phono.X + phono.Width * fx, phono.Y + 30);
+            dc.DrawEllipse(Frozen(new RadialGradientBrush(Rgb(0xF0D49A), Rgb(0x8A6428))), Pen(0xA0, 0, 0, 0, 0.8), c, 7, 7);
+            dc.DrawEllipse(Brush(0xFF, 0x08, 0x05, 0x03), null, c, 3.6, 3.6);
+        }
+        Print(dc, "PHONO", 6.8, new Point(phono.X + phono.Width / 2, phono.Bottom - 17));
+
+        // To the right: the maker's paper label, and the cord
+        double right = Math.Round(door.Right + 13), rightWidth = Math.Round(b.Right - 12 - right);
+        DrawPaperLabel(dc, new Rect(right, door.Y + 4, rightWidth, 80), new[] { "READY RADIO", "MODEL IR-330", "6 × 1.5V  D CELL", "AC 120V ~ 35W", "SERIAL 001206" });
+        DrawCord(dc, new Rect(right, door.Bottom - 82, rightWidth, 82));
+
+        Print(dc, "UNPLUG THE CORD BEFORE REMOVING THIS BACK", 7.5, new Point(middle, b.Bottom - 18));
+    }
+
+    /// <summary>A strip of dark fiber riveted to the board, for terminals.</summary>
+    private static void DrawFiberStrip(DrawingContext dc, Rect r)
+    {
+        dc.DrawRoundedRectangle(Brush(0x70, 0, 0, 0), null, new Rect(r.X, r.Y + 1.5, r.Width, r.Height), 3, 3);
+        dc.DrawRoundedRectangle(Frozen(new LinearGradientBrush(Rgb(0x33211A), Rgb(0x1F130E), 90)), Pen(0x90, 0, 0, 0, 0.8), r, 3, 3);
+        dc.DrawLine(Pen(0x30, 255, 230, 190, 1), new Point(r.X + 3, r.Y + 0.8), new Point(r.Right - 3, r.Y + 0.8));
+        foreach (var p in new[] { new Point(r.X + r.Width / 2, r.Y + 7), new Point(r.X + r.Width / 2, r.Bottom - 6) })
+            dc.DrawEllipse(Frozen(new RadialGradientBrush(Rgb(0xE8C98A), Rgb(0x7A5A28))), Pen(0x90, 0, 0, 0, 0.6), p, 2.6, 2.6);
+    }
+
+    /// <summary>A brass screw terminal with a knurled nut to turn by hand.</summary>
+    private static void DrawThumbNut(DrawingContext dc, Point c)
+    {
+        dc.DrawEllipse(Brush(0x80, 0, 0, 0), null, new Point(c.X + 0.6, c.Y + 1.6), 11.5, 11.5);
+        dc.DrawEllipse(Frozen(new RadialGradientBrush { GradientOrigin = new Point(0.35, 0.3), GradientStops = { new GradientStop(Rgb(0xFBE6B4), 0), new GradientStop(Rgb(0xC0924A), 0.6), new GradientStop(Rgb(0x6E4E1C), 1) } }),
+            Pen(0xA0, 0x30, 0x20, 0x08, 0.8), c, 11, 11);
+        for (int k = 0; k < 28; k++)
+        {
+            double a = k * Math.PI * 2 / 28;
+            var d = new Vector(Math.Cos(a), Math.Sin(a));
+            dc.DrawLine(Pen(0x80, 0x40, 0x2A, 0x0A, 0.9), c + d * 8.6, c + d * 10.8);
+        }
+        dc.DrawEllipse(Frozen(new RadialGradientBrush { GradientOrigin = new Point(0.35, 0.3), GradientStops = { new GradientStop(Rgb(0xFFF2CC), 0), new GradientStop(Rgb(0x9A7030), 1) } }),
+            Pen(0x90, 0x30, 0x20, 0x08, 0.7), c, 4.6, 4.6);
+    }
+
+    /// <summary>The maker's label: cream paper, yellowed with age, with small print in brown ink.</summary>
+    private void DrawPaperLabel(DrawingContext dc, Rect r, IReadOnlyList<string> lines)
+    {
+        dc.DrawRectangle(Brush(0x50, 0, 0, 0), null, new Rect(r.X + 0.8, r.Y + 1.2, r.Width, r.Height));
+        dc.DrawRectangle(Frozen(new LinearGradientBrush(Rgb(0xEFE2BE), Rgb(0xD2BC8C), 60)), Pen(0x60, 0x40, 0x28, 0x10, 0.6), r);
+        dc.DrawRectangle(null, Pen(0x90, 0x5A, 0x38, 0x1C, 0.8), Rect.Inflate(r, -3, -3));
+        dc.DrawEllipse(Brush(0x20, 0x70, 0x48, 0x18), null, new Point(r.Right - 16, r.Bottom - 14), 15, 11); // a stain
+        var ink = Brush(0xE8, 0x44, 0x28, 0x14);
+        double y = r.Y + 9;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var t = Text(lines[i], i == 0 ? 8.2 : 6.6, ink, i == 0 ? FontWeights.Bold : FontWeights.SemiBold);
+            dc.DrawText(t, new Point(r.X + (r.Width - t.Width) / 2, y));
+            y += i == 0 ? t.Height + 2 : t.Height + 1.5;
+        }
+    }
+
+    /// <summary>The cloth-covered cord: out through a hole in the board, coiled and tied, with its two-pin plug.</summary>
+    private static void DrawCord(DrawingContext dc, Rect r)
+    {
+        double cx = r.X + r.Width / 2, cy = r.Y + 47;
+        var hole = new Point(r.X + 13, r.Y + 9);
+        dc.DrawEllipse(Frozen(new RadialGradientBrush(Rgb(0x2C2018), Rgb(0x0A0604))), Pen(0x90, 0, 0, 0, 0.8), hole, 6, 6);
+
+        void Cloth(Geometry path)
+        {
+            // Brown cotton with a gold thread woven through it, and a shadow under it
+            dc.PushTransform(new TranslateTransform(0.8, 1.8));
+            dc.DrawGeometry(null, Pen(0x70, 0, 0, 0, 4.6), path);
+            dc.Pop();
+            dc.DrawGeometry(null, Pen(0xFF, 0x2A, 0x16, 0x0C, 4.6), path);
+            dc.DrawGeometry(null, Pen(0xFF, 0x70, 0x42, 0x22, 3.4), path);
+            var thread = new Pen(Brush(0xC0, 0xD2, 0xA4, 0x5C), 2.2) { DashStyle = new DashStyle(new[] { 0.5, 1.1 }, 0) };
+            thread.Freeze();
+            dc.DrawGeometry(null, thread, path);
+        }
+
+        var lead = new StreamGeometry();
+        using (var ctx = lead.Open())
+        {
+            ctx.BeginFigure(hole, false, false);
+            ctx.BezierTo(new Point(hole.X + 4, hole.Y + 14), new Point(cx - 32, cy - 20), new Point(cx - 29, cy), true, true);
+        }
+        Cloth(Frozen(lead));
+        foreach (var (rx, ry, dy) in new[] { (29.0, 27.0, 0.0), (24.5, 22.0, -1.0), (20.0, 17.5, 1.0) })
+            Cloth(Frozen(new EllipseGeometry(new Point(cx, cy + dy), rx, ry)));
+
+        // The tie round the coil's side, and the plug hanging in the middle of it
+        dc.DrawRoundedRectangle(Frozen(new LinearGradientBrush(Rgb(0xD8C49A), Rgb(0x94794A), 90)), Pen(0x90, 0, 0, 0, 0.6), new Rect(cx + 15.5, cy - 4, 17, 8), 2, 2);
+        var plug = new Rect(cx - 8, cy - 8, 16, 14);
+        foreach (double dx in new[] { -4.0, 2.0 })
+            dc.DrawRectangle(Frozen(new LinearGradientBrush(Rgb(0xF4DDA6), Rgb(0x94702E), 0)), Pen(0x90, 0, 0, 0, 0.5), new Rect(cx + dx, plug.Bottom - 1, 2.4, 8));
+        dc.DrawRoundedRectangle(Shade(Bakelite.Tab), Pen(0xB0, 0, 0, 0, 0.8), plug, 4, 4);
+        dc.DrawLine(Pen(0x40, 255, 230, 190, 1), new Point(plug.X + 3, plug.Y + 1), new Point(plug.Right - 3, plug.Y + 1));
+    }
+
+    /// <summary>Lettering stamped on the fiberboard in cream paint, a little worn.</summary>
+    private void Print(DrawingContext dc, string text, double size, Point at)
+    {
+        var t = Text(text, size, Brush(0xC8, 0xE6, 0xD2, 0xA8), FontWeights.Bold);
+        dc.DrawText(t, new Point(at.X - t.Width / 2, at.Y - t.Height / 2));
     }
 
     /// <summary>The radio's back: vents, the rating label and the AC socket around the battery compartment.</summary>
@@ -1239,6 +1486,14 @@ public sealed class RadioBack : FrameworkElement
         new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal), size, brush,
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+    /// <summary>What the battery cover is molded in: its face, its latches and its inside, each from top to bottom, and its lettering.</summary>
+    private sealed record Plastic((int Top, int Bottom) Face, (int Top, int Bottom) Tab, (int Top, int Bottom) Inside, Color Molded);
+
+    private static readonly Plastic Black = new((0x303034, 0x1C1C1F), (0x3A3A3E, 0x222225), (0x141416, 0x26262A), Rgb(0x56565C)),
+        Bakelite = new((0x4A2A1A, 0x2A150C), (0x5C3623, 0x341B10), (0x1C0F08, 0x38200F), Rgb(0x7E5338));
+
+    private static Brush Shade((int Top, int Bottom) colors) => Frozen(new LinearGradientBrush(Rgb(colors.Top), Rgb(colors.Bottom), 90));
 
     /// <summary>Lettering molded into the black plastic, a shade lighter than the plastic so it catches the light.</summary>
     private static readonly Color Molded = Rgb(0x56565C);

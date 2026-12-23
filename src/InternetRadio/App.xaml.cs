@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Threading;
+using InternetRadio.Models;
 using InternetRadio.Services;
 using InternetRadio.Services.Visualizer;
 using InternetRadio.ViewModels;
@@ -50,7 +51,6 @@ public partial class App : Application
     public WeatherReportService WeatherReport { get; private set; } = null!;
     public WeatherAlertService Alerts { get; private set; } = null!;
     public LocalStationsService Local { get; private set; } = null!;
-    public SongRatingsService Ratings { get; private set; } = null!;
     public StationRatingsService StationRatings { get; private set; } = null!;
     public AlbumArtService AlbumArt { get; private set; } = null!;
     public LyricsService Lyrics { get; private set; } = null!;
@@ -198,11 +198,10 @@ public partial class App : Application
         Leveler = new VolumeLeveler(Player, Settings);
         Liked = new LikedSongsService(Player, AlbumArt);
         Liked.Load();
-        Ratings = new SongRatingsService(Player);
-        Ratings.Load();
-        Ratings.Changed += (_, key) => ShowRating(key);
         StationRatings = new StationRatingsService();
         StationRatings.Load();
+        Library.StarFavorites(StationRatings);
+        StationRatings.SaveStation = SaveStation;
         StationRatings.Changed += (_, _) => ShowStationRatings();
         Scheduler = new RecordingScheduler(Http, Settings, Player);
         StationMap = new StationMapService(Library, Directory);
@@ -348,7 +347,7 @@ public partial class App : Application
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             [AppPaths.LibraryFile] = "your stations", [AppPaths.SettingsFile] = "your settings", [AppPaths.LikedFile] = "your liked songs",
-            [AppPaths.RatingsFile] = "your song ratings", [AppPaths.StationRatingsFile] = "your station ratings",
+            [AppPaths.StationRatingsFile] = "your station ratings",
             [MusicLibraryService.DataFile] = "your My music list",
         };
         var lost = JsonStore.Problems.Where(p => names.ContainsKey(p.Path)).ToList();
@@ -547,18 +546,48 @@ public partial class App : Application
         MainViewModel?.Navigate(ViewModels.SectionKind.Weather);
     }
 
-    /// <summary>A song's rating changed: the rows showing that song redraw their stars.</summary>
-    private void ShowRating(string key)
+    /// <summary>
+    /// Saves a station, if it isn't saved yet, and returns its saved copy. When it's the one playing, its saved copy plays
+    /// on, so its plays and stars are kept with it.
+    /// </summary>
+    public Station SaveStation(Station station)
     {
-        foreach (var t in Music.Tracks) if (t.RatingKey == key) t.RaiseRating();
-        foreach (var s in Liked.Songs) if (s.RatingKey == key) s.RaiseRating();
-        foreach (var h in Library.History) if (h.RatingKey == key) h.RaiseRating();
+        var saved = Library.AddOrGet(station);
+        if (Player.CurrentStation is { IsLocal: false } current && !ReferenceEquals(current, saved)
+            && ReferenceEquals(Library.FindExisting(current.RadioBrowserId, current.StreamUrl), saved))
+            Player.ReplaceCurrentStation(saved);
+        return saved;
     }
 
-    /// <summary>A station's rating changed: every copy of it (in the library and in Local stations) redraws its stars.</summary>
+    /// <summary>
+    /// Removes a station from the saved ones. When something uses it (a preset, a list, the alarm or a recording), it says
+    /// so and asks first. False when it's still saved.
+    /// </summary>
+    public bool RemoveSavedStation(Station station)
+    {
+        if (Library.FindExisting(station.RadioBrowserId, station.StreamUrl) is not { } saved) return false;
+        var uses = new List<string>();
+        if (Presets.ButtonOf(saved.Id) is var preset and > 0) uses.Add($"It's on {Presets.Describe(preset)}, which will be empty.");
+        var lists = Library.Lists.Where(l => l.StationIds.Contains(saved.Id)).Select(l => $"\"{l.Name}\"").ToList();
+        if (lists.Count > 0)
+            uses.Add(lists.Count == 1 ? $"It's in the list {lists[0]}, and comes off it."
+                : $"It's in {lists.Count} lists ({string.Join(", ", lists)}), and comes off them.");
+        if (Settings.Current.Alarm is { Enabled: true } alarm && alarm.StationId == saved.Id)
+            uses.Add("Your alarm plays it, and will play another station.");
+        if (Settings.Current.ScheduledRecordings.Any(r => r.Enabled && r.StationId == saved.Id))
+            uses.Add("A scheduled recording is set for it, and won't record.");
+        if (uses.Count > 0 && Views.Dialogs.Message(Views.Dialogs.Owner, "Remove station",
+                $"Remove \"{saved.Name}\" from your saved stations?\n\n" + string.Join("\n", uses),
+                Views.Dialogs.QuestionIcon, ["Remove", "Cancel"], defaultButton: 1) != 0) return false;
+        Library.RemoveStations(new[] { saved });
+        return true;
+    }
+
+    /// <summary>A station's rating changed: every copy of it (saved, played or in Local stations) redraws its stars.</summary>
     private void ShowStationRatings()
     {
         foreach (var s in Library.Stations) s.RaiseRating();
+        foreach (var s in Library.Played) s.RaiseRating();
         foreach (var i in Local.Items)
         {
             i.Station.RaiseRating();
@@ -601,11 +630,11 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Opens the library on the Favorites page (from a preset button's list of favorites).</summary>
-    public void ShowFavoritesPage()
+    /// <summary>Opens the library on the Saved stations page (from a preset's list of stations).</summary>
+    public void ShowSavedStationsPage()
     {
         ShowMainWindow();
-        MainViewModel?.Navigate(ViewModels.SectionKind.Favorites);
+        MainViewModel?.Navigate(ViewModels.SectionKind.Saved);
     }
 
     /// <summary>Main window was closed by the user.</summary>
@@ -707,11 +736,21 @@ public partial class App : Application
         if (Settings.Current.WidgetStyle == style && _widget != null) return;
         Settings.Current.WidgetStyle = style;
         Settings.Save();
-        if (_widget == null) return;
         var old = _widget;
         _widget = null;
         (old as IRadioWidget)?.CloseFromApp();
-        ShowWidget();
+        Presets.LookChanged();
+        if (old != null) ShowWidget();
+    }
+
+    /// <summary>The color of the modern radio's LCD: "Blue", "Text" (the radio's text color) or "Album" (the album art's).</summary>
+    public void SetLcdColor(string color)
+    {
+        if (Settings.Current.LcdColor == color) return;
+        Settings.Current.LcdColor = color;
+        Settings.Save();
+        RefreshWidgetLayout();
+        Presets.LookChanged();
     }
 
     /// <summary>Opens the full-screen visualizer on the screen of whichever window asked for it.</summary>
@@ -746,7 +785,6 @@ public partial class App : Application
         Library?.SaveNow();
         Music?.SaveNow();
         Liked?.SaveNow();
-        Ratings?.SaveNow();
         StationRatings?.SaveNow();
         MapMarks?.SaveNow();
     }
@@ -810,7 +848,6 @@ public partial class App : Application
                 Library?.SaveNow();
                 Music?.SaveNow();
                 Liked?.SaveNow();
-                Ratings?.SaveNow();
                 StationRatings?.SaveNow();
                 MapMarks?.SaveNow();
                 Tray?.Dispose();

@@ -7,7 +7,7 @@ using InternetRadio.Services;
 
 namespace InternetRadio.ViewModels;
 
-/// <summary>One of the radio's preset buttons: the station on it, if any, and whether it's the one playing.</summary>
+/// <summary>One of the radio's presets, a button or a number on the LCD: the station on it, if any, and whether it's the one playing.</summary>
 public sealed class PresetKey : ObservableObject
 {
     private Station? _station;
@@ -28,7 +28,10 @@ public sealed class PresetKey : ObservableObject
     /// <summary>"1. Classic Vinyl HD", and that right-clicking it shows more; for an empty one, how to fill it.</summary>
     public string ToolTip => _station is { } s
         ? $"{Number}. {s.Name}\nRight click for more..."
-        : $"Preset {Number} is empty\nHold it to put the station playing on it.\nRight-click it to choose one of your favorites for it.";
+        : $"Preset {Number} is empty\nHold it to put the station playing on it.\nRight-click it to choose one of your saved stations for it.";
+
+    /// <summary>What the LCD says while the pointer is on its number: "7 · Talk 880", or how to fill an empty one.</summary>
+    public string LcdText => _station is { } s ? $"{Number} · {s.Name}" : $"{Number} · Empty: hold to store";
 
     internal void Update(Station? station, bool playing)
     {
@@ -40,11 +43,17 @@ public sealed class PresetKey : ObservableObject
     }
 }
 
-/// <summary>A brief note over a preset button: what just went on it, or how to put a station on it.</summary>
-public sealed record PresetNote(int Number, string Title, string Text);
+/// <summary>
+/// A brief note over a preset button: what just went on it, or how to put a station on it. With one stored, its number
+/// on the LCD blinks too.
+/// </summary>
+public sealed record PresetNote(int Number, string Title, string Text, bool Stored = false);
 
-/// <summary>A station or a song went on the favorites, or came off them, with its button on the radio.</summary>
+/// <summary>A station was saved or removed, or a song went on the favorite songs or came off them, with its button on the radio.</summary>
 public sealed record FavoriteNote(bool IsStation, bool Added, string Name);
+
+/// <summary>What the random key picks from: your saved stations (all, or the ones with enough stars), or every station in the world.</summary>
+public enum RandomSource { Saved, World }
 
 /// <summary>A country in the random key's window: how many of the stations it picks from are from it, and whether it's ticked.</summary>
 public sealed class RandomCountry : ObservableObject
@@ -87,7 +96,7 @@ public sealed class BandOption
 }
 
 /// <summary>
-/// State for the vintage radio widget. "Bands" are station sets: all stations, favorites, or one of the user's lists.
+/// State for the radio. "Bands" are station sets: saved stations, the top rated ones, or one of the user's lists.
 /// Turning the tuning knob moves the needle immediately; the station starts once the knob rests.
 /// </summary>
 public sealed class WidgetViewModel : ObservableObject
@@ -149,9 +158,17 @@ public sealed class WidgetViewModel : ObservableObject
         RebuildStations();
 
         Player.PropertyChanged += OnPlayerChanged;
-        app.Library.StationsChanged += (_, _) => ScheduleRebuild();
+        app.Library.StationsChanged += (_, _) =>
+        {
+            RaiseStation();
+            ScheduleRebuild();
+        };
         app.Library.ListsChanged += (_, _) => ScheduleRebuild();
-        app.Library.FavoriteChanged += (_, _) => { if (_band.Id == "fav") ScheduleRebuild(); };
+        app.StationRatings.Changed += (_, _) =>
+        {
+            RaiseStation();
+            if (_band.Id == TopBand) ScheduleRebuild();
+        };
         app.Music.Changed += (_, _) => ScheduleRebuild();
         app.Weather.Changed += (_, _) =>
         {
@@ -176,14 +193,21 @@ public sealed class WidgetViewModel : ObservableObject
         {
             UpdatePresets();
             OnPropertyChanged(nameof(SecondPresetRow));
+            SyncLcd();
         };
+        _typingDone = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        _typingDone.Tick += (_, _) => FinishTyping();
+        SyncLcd();
     }
 
     public PlayerService Player { get; }
 
-    /// <summary>The modern radio's six preset buttons, under its keys.</summary>
+    /// <summary>The radio's presets: the first 6 or 12 are the vintage radio's buttons, and the LCD shows <see cref="LcdKeys"/>.</summary>
     public IReadOnlyList<PresetKey> Presets { get; } =
         Enumerable.Range(1, StationPresetsService.Count).Select(n => new PresetKey(n)).ToArray();
+
+    /// <summary>The presets on the modern radio's LCD, 10 to 50 of them; none on the vintage radio.</summary>
+    public IReadOnlyList<PresetKey> LcdKeys { get; private set; } = Array.Empty<PresetKey>();
 
     public StreamRecorder Recorder { get; }
     public SleepTimerService SleepTimer { get; }
@@ -271,7 +295,9 @@ public sealed class WidgetViewModel : ObservableObject
                 return $"{_stations.Count:N0} station{(_stations.Count == 1 ? "" : "s")} {local.PlaceText}";
             }
             if (_stations.Count == 0 && Player.CurrentStation == null)
-                return _band.Id == MusicBand ? "Add your music in the library" : "Open the library to add stations";
+                return _band.Id == MusicBand ? "Add your music in the library"
+                    : _band.Id == TopBand ? "Give stations 3 stars to have them here"
+                    : "Open the library to add stations";
             if (Player.CurrentStation == null) return "Press ⏻ or turn the tuning knob";
             if (Player.State == PlaybackState.Playing && Art.SongText is { } song) return song;
             return Player.StatusText;
@@ -282,7 +308,34 @@ public sealed class WidgetViewModel : ObservableObject
 
     public string PositionText => _tunedIndex >= 0 ? $"{_tunedIndex + 1:N0} / {_stations.Count:N0}" : $"— / {_stations.Count:N0}";
 
-    public bool IsFavorite => Player.CurrentStation is { } s && _app.Library.IsInLibrary(s) && s.IsFavorite;
+    /// <summary>The station that's playing is one of the saved stations.</summary>
+    public bool IsSaved => Player.CurrentStation is { IsLocal: false } s && _app.Library.FindExisting(s.RadioBrowserId, s.StreamUrl) != null;
+
+    /// <summary>A station is playing (or was last), not a song from My music: it can be saved and rated.</summary>
+    public bool CanRateStation => Player.CurrentStation is { IsLocal: false };
+
+    /// <summary>The stars of the station that's playing. Giving some to one that isn't saved saves it.</summary>
+    public double StationStars
+    {
+        get => CanRateStation ? Player.CurrentStation!.Rating : 0;
+        set
+        {
+            SettleTuning();
+            if (Player.CurrentStation is not { IsLocal: false } s) return;
+            bool saved = IsSaved;
+            s.Rating = value;
+            if (!saved && IsSaved) FavoriteNoted?.Invoke(this, new FavoriteNote(true, true, s.Name));
+            RaiseStation();
+        }
+    }
+
+    /// <summary>The station playing, whether it's saved or its stars changed.</summary>
+    private void RaiseStation()
+    {
+        OnPropertyChanged(nameof(IsSaved));
+        OnPropertyChanged(nameof(CanRateStation));
+        OnPropertyChanged(nameof(StationStars));
+    }
 
     /// <summary>The weather is on, with WX or on the weather band: the WX key is down and lit.</summary>
     public bool IsWeatherOn => _weather || _band.Id == "wx";
@@ -296,6 +349,8 @@ public sealed class WidgetViewModel : ObservableObject
     public bool IsMusicBand => _band.Id == MusicBand;
 
     private const string MusicBand = "music";
+    /// <summary>The stations with three stars. It was the favorites' band, and keeps its name in the settings.</summary>
+    private const string TopBand = "fav";
     private const string LocalBand = "local";
 
     // ------------------------------------------------------------------ modern radio
@@ -304,9 +359,6 @@ public sealed class WidgetViewModel : ObservableObject
 
     /// <summary>The liked songs, for the heart on the radio.</summary>
     public LikedSongsService Liked => _app.Liked;
-
-    /// <summary>The song ratings, for the stars on the radio.</summary>
-    public SongRatingsService Ratings => _app.Ratings;
 
     /// <summary>A card to show over the radio: its station or song button was pressed.</summary>
     public event EventHandler<FavoriteNote>? FavoriteNoted;
@@ -378,7 +430,7 @@ public sealed class WidgetViewModel : ObservableObject
         }
     }
 
-    public string BandName => _band.Name;
+    public string BandName => _band.Id == "all" ? "Saved" : _band.Name; // with 50 presets there's no room for "Saved stations"
 
     private void RaiseModern()
     {
@@ -677,37 +729,31 @@ public sealed class WidgetViewModel : ObservableObject
         Band = Bands[(i + 1) % Bands.Count];
     }
 
-    public void ToggleFavorite()
+    /// <summary>F, and the radio's menu: saves the station that's playing, or removes it from the saved ones.</summary>
+    public void ToggleSaved()
     {
         SettleTuning();
-        var s = Player.CurrentStation;
-        if (s == null || s.IsLocal) return;
-        if (!_app.Library.IsInLibrary(s))
-        {
-            var saved = _app.Library.AddOrGet(s);
-            saved.IsFavorite = true;
-            Player.ReplaceCurrentStation(saved);
-        }
-        else
-        {
-            s.IsFavorite = !s.IsFavorite;
-        }
-        OnPropertyChanged(nameof(IsFavorite));
-        FavoriteNoted?.Invoke(this, new FavoriteNote(true, IsFavorite, s.Name));
+        if (IsSaved) RemoveSaved();
+        else SaveStation();
     }
 
-    /// <summary>Puts the station that's playing on the favorites, if it isn't one of them.</summary>
-    public void AddFavorite()
+    /// <summary>Saves the station that's playing, if it isn't saved yet.</summary>
+    public void SaveStation()
     {
         SettleTuning();
-        if (!IsFavorite) ToggleFavorite();
+        if (Player.CurrentStation is not { IsLocal: false } s || IsSaved) return;
+        _app.SaveStation(s);
+        RaiseStation();
+        FavoriteNoted?.Invoke(this, new FavoriteNote(true, true, s.Name));
     }
 
-    /// <summary>Takes the station that's playing off the favorites, if it's one of them.</summary>
-    public void RemoveFavorite()
+    /// <summary>Removes the station that's playing from the saved ones (it plays on), asking first when something uses it.</summary>
+    public void RemoveSaved()
     {
         SettleTuning();
-        if (IsFavorite) ToggleFavorite();
+        if (Player.CurrentStation is not { IsLocal: false } s || !_app.RemoveSavedStation(s)) return;
+        RaiseStation();
+        FavoriteNoted?.Invoke(this, new FavoriteNote(true, false, s.Name));
     }
 
     public void ChangeVolume(int delta)
@@ -720,19 +766,20 @@ public sealed class WidgetViewModel : ObservableObject
     /// <summary>A note to show briefly over a preset button.</summary>
     public event EventHandler<PresetNote>? PresetNoted;
 
-    private void Note(int number, string title, string text) => PresetNoted?.Invoke(this, new PresetNote(number, title, text));
+    private void Note(int number, string title, string text, bool stored = false) =>
+        PresetNoted?.Invoke(this, new PresetNote(number, title, text, stored));
 
     /// <summary>
     /// A preset button: plays the station on it, straight away, even mid-tuning. Next and previous then carry on
-    /// through the band if the station is in it, or through the favorites. An empty one says how to put a station on it.
+    /// through the band if the station is in it, or through the saved stations. An empty one says how to put a station on it.
     /// </summary>
     public void PressPreset(int number)
     {
-        if (number > _app.Presets.ShownCount) return; // the second row, hidden
+        if (number > _app.Presets.ShownCount) return; // hidden
         if (_app.Presets.StationAt(number) is not { } station)
         {
             Note(number, $"Preset {number} is empty",
-                "Hold it to put the station playing on it, or right-click it to choose one of your favorites for it.");
+                "Hold it to put the station playing on it, or right-click it to choose one of your saved stations for it.");
             return;
         }
         bool wasTuning = CancelTuning();
@@ -740,7 +787,7 @@ public sealed class WidgetViewModel : ObservableObject
         {
             var queue = _stations.Contains(station)
                 ? _stations
-                : _app.Library.Stations.Where(s => s.IsFavorite).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                : _app.Library.Stations.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             Player.Play(station, queue);
         }
         if (wasTuning)
@@ -754,7 +801,62 @@ public sealed class WidgetViewModel : ObservableObject
     /// <summary>The 1 to 6 keys press the preset buttons; with Shift, the second row's (7 to 12).</summary>
     public void PressPresetKey(int digit, bool shift) => PressPreset(shift ? digit + StationPresetsService.RowSize : digit);
 
-    /// <summary>The second row of preset buttons, 7 to 12, shows under the first.</summary>
+    // ------------------------------------------------------------------ the LCD
+
+    private readonly PresetTyping _typing = new();
+    private readonly DispatcherTimer _typingDone;
+    private PresetKey? _pointed;
+
+    private void SyncLcd()
+    {
+        int count = _app.Presets.OnLcd ? _app.Presets.LcdCount : 0;
+        if (LcdKeys.Count == count) return;
+        LcdKeys = Presets.Take(count).ToArray();
+        _pointed = null;
+        _typing.Cancel();
+        _typingDone.Stop();
+        OnPropertyChanged(nameof(LcdKeys));
+        OnPropertyChanged(nameof(LcdLine));
+    }
+
+    /// <summary>The preset on the LCD the pointer is on, whose station it names; null for none.</summary>
+    public PresetKey? PointedPreset
+    {
+        get => _pointed;
+        set
+        {
+            if (Set(ref _pointed, value)) OnPropertyChanged(nameof(LcdLine));
+        }
+    }
+
+    /// <summary>What the LCD says over its numbers: the preset being typed, or the station on the one pointed at; else nothing.</summary>
+    public string LcdLine => _typing.Typed > 0 ? $"Preset {_typing.Typed}…" : _pointed?.LcdText ?? "";
+
+    /// <summary>
+    /// The number keys with the LCD: 7 plays preset 7, and 2 then 3 preset 23. A digit that more could follow waits a
+    /// moment for the next.
+    /// </summary>
+    public void TypePreset(int digit)
+    {
+        _typingDone.Stop();
+        int number = _typing.Type(digit, LcdKeys.Count);
+        if (_typing.Typed > 0) _typingDone.Start();
+        OnPropertyChanged(nameof(LcdLine));
+        if (number > 0) PressPreset(number);
+    }
+
+    /// <summary>Enter, or a moment without another digit: plays the preset typed so far. False when none was being typed.</summary>
+    public bool FinishTyping()
+    {
+        _typingDone.Stop();
+        int number = _typing.Finish();
+        if (number == 0) return false;
+        OnPropertyChanged(nameof(LcdLine));
+        PressPreset(number);
+        return true;
+    }
+
+    /// <summary>The vintage radio's second row of preset buttons, 7 to 12, shows under the first.</summary>
     public bool SecondPresetRow
     {
         get => _app.Presets.SecondRow;
@@ -766,28 +868,25 @@ public sealed class WidgetViewModel : ObservableObject
     {
         if (Player.CurrentStation is not { } station)
         {
-            Note(number, $"Preset {number}", "Nothing's playing to put on it. Play a station, then hold the button again.");
+            Note(number, $"Preset {number}", "Nothing's playing to put on it. Play a station, then hold it again.");
             return;
         }
         if (station.IsLocal)
         {
-            Note(number, $"Preset {number}", "A song from My music can't go on a preset button, only a station.");
+            Note(number, $"Preset {number}", "A song from My music can't go on a preset, only a station.");
             return;
         }
         PutOnPreset(number, station);
     }
 
-    /// <summary>Puts a station on a preset button (and in the library and favorites, if it isn't yet), with a note.</summary>
+    /// <summary>Puts a station on a preset (saving it first, if it isn't saved yet), with a note.</summary>
     public void PutOnPreset(int number, Station station)
     {
         if (station.IsLocal) return;
-        var saved = station;
-        if (!_app.Library.IsInLibrary(station))
-        {
-            saved = _app.Library.AddOrGet(station);
-            if (ReferenceEquals(station, Player.CurrentStation)) Player.ReplaceCurrentStation(saved);
-        }
-        if (_app.Presets.StationAt(number)?.Id == saved.Id && saved.IsFavorite)
+        int before = _app.Library.Stations.Count;
+        var saved = _app.SaveStation(station);
+        bool isNew = _app.Library.Stations.Count > before;
+        if (_app.Presets.StationAt(number)?.Id == saved.Id)
         {
             Note(number, $"Preset {number}", $"{saved.Name} is on it already.");
             return;
@@ -796,29 +895,30 @@ public sealed class WidgetViewModel : ObservableObject
         if (_app.Presets.ButtonOf(saved.Id, number) is var other and > 0)
         {
             Note(number, $"Preset {number}", $"{saved.Name} is on {_app.Presets.Describe(other)} already. To put it here, " +
-                                            $"take it off that button first: right-click it and choose Empty it.");
+                                            _app.Presets.HowToFree(other));
             return;
         }
-        bool wasFavorite = saved.IsFavorite;
         if (!_app.Presets.Set(number, saved)) return;
-        OnPropertyChanged(nameof(IsFavorite));
-        Note(number, $"Preset {number}", wasFavorite
-            ? $"{saved.Name} is on it now."
-            : $"{saved.Name} is on it now, and in your favorites.");
+        RaiseStation();
+        Note(number, $"Preset {number}", isNew
+            ? $"{saved.Name} is on it now, and in your saved stations."
+            : $"{saved.Name} is on it now.", stored: true);
     }
 
-    /// <summary>Takes the station off a preset button (it stays a favorite).</summary>
+    /// <summary>Takes the station off a preset (it stays saved).</summary>
     public void EmptyPreset(int number)
     {
         if (_app.Presets.StationAt(number) is not { } station) return;
         _app.Presets.Set(number, null);
-        Note(number, $"Preset {number}", $"{station.Name} is off it now. It's still in your favorites.");
+        Note(number, $"Preset {number}", $"{station.Name} is off it now. It's still in your saved stations.");
     }
 
     // ------------------------------------------------------------------ the random key
 
     /// <summary>The stations the random key has played since it last went round them all, so it doesn't repeat sooner.</summary>
     private readonly HashSet<string> _randomPlayed = new();
+    /// <summary>The same for the three-star stations it has played, which holding the key picks from whatever a click does.</summary>
+    private readonly HashSet<string> _randomTopPlayed = new();
     private bool _randomBusy;
 
     private List<string> RandomCountries => _app.Settings.Current.RandomCountries;
@@ -826,14 +926,26 @@ public sealed class WidgetViewModel : ObservableObject
     /// <summary>A station the random key can pick: what it's known by, its country, and how to get it to play.</summary>
     private sealed record RandomCandidate(string Key, string? CountryCode, string? Country, Func<Station> Make);
 
-    /// <summary>The random key picks from every station in the world (the world map's), not just yours.</summary>
-    public bool RandomFromWorld
+    /// <summary>What the random key picks from.</summary>
+    public RandomSource RandomFrom
     {
-        get => _app.Settings.Current.RandomFromWorld;
+        get => _app.Settings.Current.RandomFromWorld ? RandomSource.World : RandomSource.Saved;
         set
         {
-            if (RandomFromWorld == value) return;
-            _app.Settings.Current.RandomFromWorld = value;
+            if (RandomFrom == value) return;
+            _app.Settings.Current.RandomFromWorld = value == RandomSource.World;
+            RandomChoicesChanged();
+        }
+    }
+
+    /// <summary>Picking from your saved stations, the fewest stars it picks: 1, 2 or 3; 0 for any station.</summary>
+    public int RandomStars
+    {
+        get => Math.Clamp(_app.Settings.Current.RandomStars, 0, StarScale.Most);
+        set
+        {
+            if (RandomStars == value) return;
+            _app.Settings.Current.RandomStars = value;
             RandomChoicesChanged();
         }
     }
@@ -855,13 +967,13 @@ public sealed class WidgetViewModel : ObservableObject
     }
 
     /// <summary>
-    /// What the random key picks from: your stations, or every station in the world (the world map's, with yours as
-    /// you saved them, and yours the map has no place for), before the countries are applied.
+    /// What the random key picks from: your saved stations with this many stars or more, or every station in the world
+    /// (the world map's, with yours as you saved them, and yours the map has no place for), before the countries are applied.
     /// </summary>
-    private List<RandomCandidate> RandomCandidates()
+    private List<RandomCandidate> RandomCandidates(RandomSource from, int stars)
     {
-        var mine = _app.Library.Stations.Where(s => !s.IsLocal).ToList();
-        if (!RandomFromWorld)
+        var mine = _app.Library.Stations.Where(s => !s.IsLocal && (from == RandomSource.World || stars == 0 || s.Rating >= stars)).ToList();
+        if (from != RandomSource.World)
             return mine.Select(s => new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s)).ToList();
         var world = _app.StationMap.Directory;
         var byDirectoryId = new Dictionary<string, Station>(StringComparer.OrdinalIgnoreCase);
@@ -884,62 +996,73 @@ public sealed class WidgetViewModel : ObservableObject
     }
 
     /// <summary>The candidates from the countries ticked (all of them, with none ticked).</summary>
-    private List<RandomCandidate> RandomPool()
+    private List<RandomCandidate> RandomPool(RandomSource from, int stars)
     {
-        var all = RandomCandidates();
+        var all = RandomCandidates(from, stars);
         if (RandomCountries.Count == 0) return all;
         var chosen = new HashSet<string>(RandomCountries, StringComparer.OrdinalIgnoreCase);
         return all.Where(c => c.CountryCode is { Length: > 0 } code && chosen.Contains(code.Trim())).ToList();
     }
 
     /// <summary>
-    /// The random key: plays a station picked at random from your stations or from every station in the world, from
-    /// the countries ticked for it (or from all of them), and not one it played already until it has been round them
-    /// all. Next and previous then carry on through the band if the station is in it, or through all your stations.
-    /// The first time it picks from the world, it gets the world map's stations first, saying so with
-    /// <paramref name="note"/>. Returns why nothing played, or null.
+    /// The random key: plays a station picked at random from your saved stations (with enough stars) or from every
+    /// station in the world, from the countries ticked for it (or from all of them), and not one it played already until
+    /// it has been round them all. Next and previous then carry on through the band if the station is in it, or through
+    /// your saved stations (the ones with enough stars). The first time it picks from the world, it gets the world map's
+    /// stations first, saying so with <paramref name="note"/>. Returns why nothing played, or null.
     /// </summary>
-    public async Task<string?> PlayRandomAsync(Action<string>? note = null)
+    /// <param name="top">Picks one of your three-star stations this time, whatever the key picks from (the key was held).</param>
+    public async Task<string?> PlayRandomAsync(Action<string>? note = null, bool top = false)
     {
         if (_randomBusy) return null;
         _randomBusy = true;
         try
         {
-            if (RandomFromWorld && !WorldLoaded)
+            var from = top ? RandomSource.Saved : RandomFrom;
+            int stars = top ? StarScale.Most : from == RandomSource.Saved ? RandomStars : 0;
+            if (from == RandomSource.World && !WorldLoaded)
             {
                 note?.Invoke("Getting the world's stations first. The first time, that takes a moment.");
                 if (!await LoadWorldAsync())
-                    return "Couldn't get the world's stations. Check the internet connection, or right-click the key to pick from your own stations.";
+                    return "Couldn't get the world's stations. Check the internet connection, or right-click the key to pick from your saved stations.";
             }
-            var pool = RandomPool();
+            // Held, it picks from all of them, whatever the countries
+            var pool = top ? RandomCandidates(from, stars) : RandomPool(from, stars);
             if (pool.Count == 0)
-                return RandomCountries.Count > 0
-                    ? (RandomFromWorld
-                        ? "None of the world's stations are from the countries ticked for it. Right-click the key to choose others."
-                        : "None of your stations are from the countries ticked for it. Right-click the key to choose others, or to pick from every station in the world.")
-                    : "There are no stations in your library yet to pick from. Right-click the key to pick from every station in the world, or open the library to add some.";
+                return _app.Library.Stations.Count == 0 && from == RandomSource.Saved
+                    ? "You haven't saved any stations yet to pick from. Press the radio symbol to save the one that's playing, or right-click this key to pick from every station in the world."
+                    : stars > 0 && RandomCandidates(from, stars).Count == 0
+                    ? $"None of your saved stations have {(stars == StarScale.Most ? "3 stars" : stars == 1 ? "a star" : $"{stars} stars or more")} yet. Click the stars on the radio to rate the one that's playing."
+                    : from == RandomSource.World
+                    ? "None of the world's stations are from the countries ticked for it. Right-click the key to choose others."
+                    : stars > 0
+                    ? "None of your saved stations with those stars are from the countries ticked for it. Right-click the key to choose others."
+                    : "None of your saved stations are from the countries ticked for it. Right-click the key to choose others, or to pick from every station in the world.";
             // The one playing isn't picked again, if there's another
             string? playing = Player.CurrentStation is not { } now ? null
                 : _app.Library.IsInLibrary(now) ? "lib:" + now.Id
                 : !string.IsNullOrWhiteSpace(now.RadioBrowserId) ? "dir:" + now.RadioBrowserId!.Trim()
                 : null;
             bool IsPlaying(RandomCandidate c) => c.Key == playing;
-            var fresh = pool.Where(c => !IsPlaying(c) && !_randomPlayed.Contains(c.Key)).ToList();
+            if (stars > 0 && pool.Count == 1 && Player.IsActive && IsPlaying(pool[0]))
+                return $"{Player.CurrentStation!.Name} is the only station it can pick, and it's playing now.";
+            var played = top ? _randomTopPlayed : _randomPlayed;
+            var fresh = pool.Where(c => !IsPlaying(c) && !played.Contains(c.Key)).ToList();
             if (fresh.Count == 0)
             {
                 // Round them all: start again (but not with the one playing, if there's another)
-                _randomPlayed.Clear();
+                played.Clear();
                 fresh = pool.Where(c => !IsPlaying(c)).ToList();
                 if (fresh.Count == 0) fresh = pool;
             }
             var pick = fresh[Random.Shared.Next(fresh.Count)];
-            _randomPlayed.Add(pick.Key);
+            played.Add(pick.Key);
             var station = pick.Make();
 
             bool wasTuning = CancelTuning();
             var queue = _stations.Contains(station)
                 ? _stations
-                : _app.Library.Stations.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                : _app.Library.Stations.Where(s => stars == 0 || s.Rating >= stars).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             Player.Play(station, queue);
             if (wasTuning)
             {
@@ -952,14 +1075,14 @@ public sealed class WidgetViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The countries of the stations it picks from (yours, or the world's), for the random key's window, with how many
+    /// The countries of the stations it picks from (saved ones, or the world's), for the random key's window, with how many
     /// stations each has, ticked if it picks from them. One ticked that has no stations any more is there too, so it
     /// can be unticked.
     /// </summary>
     public List<RandomCountry> RandomCountryChoices()
     {
         var chosen = new HashSet<string>(RandomCountries, StringComparer.OrdinalIgnoreCase);
-        var counts = RandomCandidates()
+        var counts = RandomCandidates(RandomFrom, RandomStars)
             .Where(c => !string.IsNullOrWhiteSpace(c.CountryCode))
             .GroupBy(c => c.CountryCode!.Trim().ToUpperInvariant())
             .ToDictionary(g => g.Key, g => (Count: g.Count(), Name: g.First().Country));
@@ -999,19 +1122,22 @@ public sealed class WidgetViewModel : ObservableObject
     {
         get
         {
-            var all = RandomCandidates();
+            var all = RandomCandidates(RandomFrom, RandomStars);
             if (RandomCountries.Count == 0) return (all.Count, all.Count);
             var chosen = new HashSet<string>(RandomCountries, StringComparer.OrdinalIgnoreCase);
             return (all.Count(c => c.CountryCode is { Length: > 0 } code && chosen.Contains(code.Trim())), all.Count);
         }
     }
 
-    /// <summary>How many of your own stations there are, and how many the world has (0 until its list is here).</summary>
-    public (int Mine, int World) RandomSourceSizes
+    /// <summary>How many saved stations have at least so many stars (0: any).</summary>
+    public int SavedWithStars(int stars) => _app.Library.Stations.Count(s => !s.IsLocal && (stars == 0 || s.Rating >= stars));
+
+    /// <summary>How many saved stations there are, and how many stations the world has (0 until its list is here).</summary>
+    public (int Saved, int World) RandomSourceSizes
     {
         get
         {
-            int mine = _app.Library.Stations.Count(s => !s.IsLocal);
+            int mine = SavedWithStars(0);
             if (!WorldLoaded) return (mine, 0);
             var ids = new HashSet<string>(_app.StationMap.Directory.Where(m => m.DirectoryId != null).Select(m => m.DirectoryId!.Trim()), StringComparer.OrdinalIgnoreCase);
             int notOnMap = _app.Library.Stations.Count(s => !s.IsLocal && (string.IsNullOrWhiteSpace(s.RadioBrowserId) || !ids.Contains(s.RadioBrowserId!.Trim())));
@@ -1026,6 +1152,10 @@ public sealed class WidgetViewModel : ObservableObject
         OnPropertyChanged(nameof(RandomToolTip));
     }
 
+    /// <summary>
+    /// The random key's tooltip: what a click picks from, such as "Random: Worldwide stations", "Random: Canada and
+    /// France" or "Random: Saved stations (2 stars and up)". (Its window tells of holding the key, and of R.)
+    /// </summary>
     public string RandomToolTip
     {
         get
@@ -1034,20 +1164,22 @@ public sealed class WidgetViewModel : ObservableObject
                 .Select(c => CountryName(c.ToUpperInvariant(), null))
                 .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
-            string stations = RandomFromWorld ? "the world's stations" : "your stations";
-            string from = names.Count switch
+            string countries = names.Count switch
             {
-                0 => RandomFromWorld ? "From every station in the world" : "From all your stations",
-                1 => $"From {stations} in {names[0]}",
-                2 => $"From {stations} in {names[0]} and {names[1]}",
-                3 => $"From {stations} in {names[0]}, {names[1]} and {names[2]}",
-                _ => $"From {stations} in {names.Count} countries",
+                0 => "",
+                1 => names[0],
+                2 => $"{names[0]} and {names[1]}",
+                3 => $"{names[0]}, {names[1]} and {names[2]}",
+                _ => $"{names[0]}, {names[1]}, {names[2]} and {names.Count - 3} more",
             };
-            return $"Random station (R)\n{from}\nRight click to choose countries...";
+            string from = RandomFrom == RandomSource.World
+                ? countries.Length == 0 ? "Worldwide stations" : countries
+                : $"Saved stations ({(RandomStars == 0 ? "any" : StarScale.AtLeast(RandomStars))})" + (countries.Length == 0 ? "" : $" in {countries}");
+            return $"Random: {from}\nRight click for menu.";
         }
     }
 
-    /// <summary>The volume fader's tooltip: a double-click mutes the radio, and while it's muted, a click unmutes it.</summary>
+    /// <summary>The volume bars' tooltip: a double-click mutes the radio, and while it's muted, a click unmutes it.</summary>
     public string VolumeToolTip => Player.IsMuted ? "Click to unmute" : "Volume\nDouble click to mute";
 
     private void UpdatePresets()
@@ -1057,6 +1189,7 @@ public sealed class WidgetViewModel : ObservableObject
             var station = _app.Presets.StationAt(key.Number);
             key.Update(station, station != null && Player.IsActive && Player.CurrentStation?.Id == station.Id);
         }
+        if (_pointed != null) OnPropertyChanged(nameof(LcdLine));
     }
 
     private bool _findingFirst;
@@ -1207,7 +1340,7 @@ public sealed class WidgetViewModel : ObservableObject
             if (sender is Station old) old.PropertyChanged -= OnStationChanged;
             return;
         }
-        if (e.PropertyName == nameof(Station.IsFavorite)) OnPropertyChanged(nameof(IsFavorite));
+        if (e.PropertyName is nameof(Station.Rating) or nameof(Station.InLibrary)) RaiseStation();
     }
 
     private void SyncIndex()
@@ -1236,8 +1369,8 @@ public sealed class WidgetViewModel : ObservableObject
     {
         var keep = _band?.Id;
         Bands.Clear();
-        Bands.Add(new BandOption("all", "All stations", "ALL"));
-        Bands.Add(new BandOption("fav", "Favorites", "FAV"));
+        Bands.Add(new BandOption("all", "Saved stations", "SAVED"));
+        Bands.Add(new BandOption(TopBand, "Top rated", "TOP"));
         Bands.Add(new BandOption(LocalBand, "Local stations", "LOCAL"));
         Bands.Add(new BandOption("wx", "Local weather", "WX"));
         if (_app.Music.Tracks.Count > 0) Bands.Add(new BandOption(MusicBand, "My music", "MUSIC"));
@@ -1256,7 +1389,7 @@ public sealed class WidgetViewModel : ObservableObject
         IEnumerable<Station> source = _band.Id switch
         {
             "all" => lib.Stations.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
-            "fav" => lib.Stations.Where(s => s.IsFavorite).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
+            TopBand => lib.Stations.Where(s => s.Rating >= StarScale.Most).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
             "wx" => _app.Weather.BandStations,
             LocalBand => _app.Local.BandStations,
             MusicBand => _app.Music.Tracks.Select(t => t.Station),
@@ -1285,7 +1418,7 @@ public sealed class WidgetViewModel : ObservableObject
         OnPropertyChanged(nameof(DisplayLine));
         OnPropertyChanged(nameof(BandLabel));
         OnPropertyChanged(nameof(PositionText));
-        OnPropertyChanged(nameof(IsFavorite));
+        RaiseStation();
         OnPropertyChanged(nameof(IsWeatherOn));
         OnPropertyChanged(nameof(IsWeatherBand));
         RaiseModern();

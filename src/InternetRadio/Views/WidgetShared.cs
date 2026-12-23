@@ -213,7 +213,11 @@ internal static class WidgetMenu
         ListIcon = "\uE8FD", ResetIcon = "\uE777", OffIcon = "\uE711", SearchIcon = "\uE721", LightIcon = "\uE82F",
         SoundIcon = "\uE767", TextColorIcon = "\uE8D3", WeatherIcon = "\uE753", AlertIcon = "\uE7BA", LyricsIcon = "\uE90B",
         CalendarIcon = "\uE787", FolderIcon = "\uE838",
-        FontIcon = "\uE8D2", FontSizeIcon = "\uE8E9", ScrollIcon = "\uE8CB", SettingsIcon = "\uE713";
+        PresetsIcon = "\uE718", FontIcon = "\uE8D2", FontSizeIcon = "\uE8E9", ScrollIcon = "\uE8CB", SettingsIcon = "\uE713";
+
+    /// <summary>What the LCD's color can be: its <see cref="AppSettings.LcdColor"/>, and its name.</summary>
+    public static readonly IReadOnlyList<(string Key, string Name)> LcdColors =
+        [("Blue", "Blue"), ("Text", "Match the text color"), ("Album", "Match the album art")];
 
     public static void Populate(ContextMenu menu, WidgetViewModel vm, Action applyLayout, bool modern)
     {
@@ -228,7 +232,10 @@ internal static class WidgetMenu
         menu.Items.Add(BandMenu(vm));
         menu.Items.Add(WeatherMenu(vm, modern));
         if (vm.Player.CurrentStation is { IsLocal: false })
-            menu.Items.Add(Command(vm.IsFavorite ? "Remove from favorite station list" : "Add to favorite station list", FavoriteIcon(false, vm.IsFavorite), vm.ToggleFavorite, "F"));
+        {
+            menu.Items.Add(Command(vm.IsSaved ? "Remove from saved stations" : "Save station", FavoriteIcon(false, vm.IsSaved), vm.ToggleSaved, "F"));
+            menu.Items.Add(RatingMenu(vm.StationStars, stars => vm.StationStars = stars));
+        }
         if (app.Liked.CanLikeCurrent)
             menu.Items.Add(Command(app.Liked.IsCurrentLiked ? "Remove from favorite song list" : "Add to favorite song list",
                 FavoriteIcon(true, app.Liked.IsCurrentLiked), vm.ToggleLike, "H"));
@@ -254,11 +261,21 @@ internal static class WidgetMenu
 
         // How the radio looks
         Section(menu, "Look");
-        var style = Submenu("Radio style", StyleIcon, modern ? "Modern" : "Vintage");
-        style.Items.Add(Choice("Modern", modern, () => app.SetWidgetStyle("Modern")));
+        var style = Submenu("Radio style", StyleIcon, modern ? "Modern LCD" : "Vintage");
+        style.Items.Add(Choice("Modern LCD", modern, () => app.SetWidgetStyle("Modern")));
         style.Items.Add(Choice("Vintage", !modern, () => app.SetWidgetStyle("Vintage")));
         if (modern)
         {
+            Section(style, "LCD");
+            var counts = Submenu("Presets", PresetsIcon, $"{app.Presets.LcdCount}");
+            foreach (int count in PresetRules.LcdCounts)
+                counts.Items.Add(Choice($"{count}", app.Presets.LcdCount == count, () => app.Presets.LcdCount = count));
+            Section(counts, "With fewer, the rest keep their stations");
+            style.Items.Add(counts);
+            var color = Submenu("Color", PaletteIcon, LcdColors.FirstOrDefault(c => c.Key == s.LcdColor).Name ?? LcdColors[0].Name);
+            foreach (var (key, name) in LcdColors)
+                color.Items.Add(Choice(name, s.LcdColor == key, () => app.SetLcdColor(key)));
+            style.Items.Add(color);
             Section(style);
             style.Items.Add(Toggle("Units stand on feet", s.WidgetFeet, () =>
             {
@@ -1211,7 +1228,7 @@ internal static class WidgetMenu
             x.WidgetMapSource = MapPageViewModel.DirectorySource;
             x.WidgetMap = true;
         })));
-        root.Items.Add(Choice("Your stations", !all, () => ChangeMeters(x =>
+        root.Items.Add(Choice("Saved stations", !all, () => ChangeMeters(x =>
         {
             x.WidgetMapSource = MapPageViewModel.LibrarySource;
             x.WidgetMap = true;
@@ -1568,6 +1585,19 @@ internal static class WidgetMenu
     }
 
     // ------------------------------------------------------------------ building blocks (see Themes/Menus.xaml)
+
+    /// <summary>A station's stars, to choose from a menu. Giving some to a station that isn't saved saves it.</summary>
+    public static MenuItem RatingMenu(double stars, Action<double> rate)
+    {
+        var root = Submenu("Rate this station", "\uE734", Controls.StarRating.Describe(stars));
+        for (int n = StarScale.Most; n >= 1; n--)
+        {
+            int give = n;
+            root.Items.Add(Choice(Controls.StarRating.Describe(give), stars == give, () => rate(give)));
+        }
+        root.Items.Add(Choice(Controls.StarRating.Describe(0), stars == 0, () => rate(0)));
+        return root;
+    }
 
     /// <summary>The radio's own picture for its station or song button, for the menu item that does the same.</summary>
     private static Controls.FavoriteIcon FavoriteIcon(bool song, bool added) => new() { Width = 16, Height = 16, IsSong = song, IsAdded = added };

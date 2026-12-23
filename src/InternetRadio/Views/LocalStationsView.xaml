@@ -17,8 +17,8 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button Style="{StaticResource SoftButton}" Tag="&#xE72C;" Content="Search again" Command="{Binding RefreshCommand}" Margin="0,0,6,0"
                         ToolTip="Look for the stations near you in the directory again" />
-                <Button Style="{StaticResource SoftButton}" Tag="&#xE710;" Content="Add all to library" Command="{Binding AddAllCommand}" Margin="0,0,6,0"
-                        ToolTip="Save every station in this list to your library" />
+                <Button Style="{StaticResource SoftButton}" Tag="&#xE710;" Content="Save all" Command="{Binding AddAllCommand}" Margin="0,0,6,0"
+                        ToolTip="Save every station in this list" />
                 <Button Style="{StaticResource AccentButton}" Tag="&#xE768;" Content="Play" Command="{Binding PlayAllCommand}"
                         ToolTip="Play the first station; next and previous step through this list" />
             </StackPanel>
@@ -58,8 +58,7 @@
                 <ContextMenu>
                     <MenuItem Header="Play" Icon="&#xE768;" Command="{Binding PlayCommand}" FontWeight="SemiBold" />
                     <Separator />
-                    <MenuItem Header="Add to library" Icon="&#xE710;" Command="{Binding AddCommand}" />
-                    <MenuItem Header="Add to favorites" Icon="&#xE734;" Command="{Binding FavoriteCommand}" />
+                    <MenuItem Header="Save station" Icon="&#xE74E;" Command="{Binding AddCommand}" />
                     <Separator />
                     <MenuItem Header="Copy stream address" Icon="&#xE8C8;" Command="{Binding CopyUrlCommand}" />
                     <MenuItem Header="Open station website" Icon="&#xE774;" Command="{Binding OpenHomepageCommand}" />
@@ -89,7 +88,7 @@
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <controls:StarRating Value="{Binding Station.Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
-                                                 Margin="4,0" AutomationProperties.Name="Rating" Subject="station" />
+                                                 Margin="4,0" AutomationProperties.Name="Rating" />
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>

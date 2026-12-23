@@ -754,8 +754,8 @@ public sealed class WorldMap : FrameworkElement
                 _song.Status == SongStatus.Found ? FontWeights.SemiBold : FontWeights.Normal, 2), 6));
 
         var hint = new List<string>();
-        if (s.Saved is { IsFavorite: true }) hint.Add("★ Favorite");
-        else if (s.InLibrary) hint.Add("In your library");
+        if (s.Saved is { Rating: > 0 } rated) hint.Add("★ " + StarRating.Describe(rated.Rating));
+        else if (s.InLibrary) hint.Add("Saved");
         if (_hover < _marked.Length && _marked[_hover]) hint.Add("Clicked before");
         hint.Add(playing ? "Playing · click to stop" : "Click to play");
         int hidden = HiddenUnder(_hover);

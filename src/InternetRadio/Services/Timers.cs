@@ -157,7 +157,7 @@ public sealed class AlarmService : ObservableObject
     {
         var a = Settings;
         var station = _library.Get(a.StationId)
-                      ?? _library.Stations.FirstOrDefault(s => s.IsFavorite)
+                      ?? _library.TopStation
                       ?? _library.Stations.FirstOrDefault();
         if (station == null) return;
 

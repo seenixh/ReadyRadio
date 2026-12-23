@@ -8,8 +8,8 @@ namespace InternetRadio.Services;
 /// <summary>
 /// Exports everything the app keeps into one zip file, now or on a schedule, and brings an export back in.
 /// <para>
-/// An export holds every file in the app's data folder: settings, stations and lists, favorites and history, My music
-/// and liked songs, song and station ratings, local stations and weather, the covers chosen for songs, liked songs'
+/// An export holds every file in the app's data folder: settings, stations with their stars, lists and history, My music
+/// and liked songs, local stations and weather, the covers chosen for songs, liked songs'
 /// covers and the visualizer's own presets. The log, the caches (logos and album art, which come back by themselves)
 /// and the music and recording files themselves stay out: an export is small, and the songs are on the PC already.
 /// </para>

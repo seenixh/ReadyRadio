@@ -1,9 +1,10 @@
 <UserControl x:Class="InternetRadio.Views.PresetPicker"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:InternetRadio.Controls"
              Width="320" FontFamily="Segoe UI Variable Text, Segoe UI" Focusable="True">
-    <!-- A preset button's right-click window: your favorites, to pick one to put on the button, and links to the
-         Favorites page and to empty the button. A dark card like the radio map's key, whatever the app's theme. -->
+    <!-- A preset button's right-click window: your saved stations, the ones with the most stars first, to pick
+         one to put on the button, and links to the Saved stations page and to empty the button. A dark card like the radio map's key, whatever the app's theme. -->
     <UserControl.Resources>
         <Style x:Key="CloseKey" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
@@ -25,7 +26,31 @@
             </Setter>
         </Style>
 
-        <!-- One favorite: a row that lights under the mouse, with a check if it's on this button -->
+        <!-- The box to find a station: dark like the card, whatever the app's theme -->
+        <Style x:Key="FindBox" TargetType="TextBox">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="CaretBrush" Value="White" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd" Height="28" CornerRadius="5" Background="#0DFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1"
+                                Padding="25,0,6,0">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- One station: a row that lights under the mouse, with a check if it's on this button -->
         <Style x:Key="Row" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
@@ -42,6 +67,32 @@
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#2EFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- How many presets the LCD shows: one of a row of numbers, the one chosen lit -->
+        <Style x:Key="CountKey" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Foreground" Value="#E6FFFFFF" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" MinWidth="30" Height="24" Margin="0,0,4,0" CornerRadius="4" BorderThickness="1" BorderBrush="#33FFFFFF" Background="#0DFFFFFF">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#26FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="On">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -84,22 +135,45 @@
             <!-- What the button does, which its tooltip leaves to this window -->
             <TextBlock x:Name="Hint" FontSize="11.5" Foreground="#8CFFFFFF" TextWrapping="Wrap" Margin="0,4,8,0" />
 
-            <TextBlock Text="CHOOSE ONE OF YOUR FAVORITES" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF"
+            <TextBlock Text="CHOOSE ONE OF YOUR SAVED STATIONS" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF"
                        Margin="0,12,0,4" />
-            <TextBlock x:Name="NoFavorites" FontSize="12.5" Foreground="#C8FFFFFF" TextWrapping="Wrap" Margin="0,2,8,2"
-                       Visibility="Collapsed"
-                       Text="You don't have any favorites yet. Click the star on the radio, or next to a station in the library, to make it one. Or hold this button while a station plays to put it here." />
-            <ScrollViewer x:Name="Scroller" MaxHeight="300" VerticalScrollBarVisibility="Auto" Margin="-6,0,0,0">
-                <ItemsControl x:Name="Favorites">
+            <!-- Finding a station among many: the list shows the ones that have what's typed -->
+            <Grid x:Name="FindRow" Margin="0,2,6,5">
+                <TextBox x:Name="Find" Style="{StaticResource FindBox}" TextChanged="Find_TextChanged" AutomationProperties.Name="Find a station" />
+                <TextBlock x:Name="FindHint" Text="Find a station" FontSize="12.5" Foreground="#73FFFFFF" Margin="27,0,0,0"
+                           VerticalAlignment="Center" IsHitTestVisible="False" />
+                <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="#99FFFFFF" Margin="9,0,0,0"
+                           VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
+            </Grid>
+            <TextBlock x:Name="NoStations" FontSize="12.5" Foreground="#C8FFFFFF" TextWrapping="Wrap" Margin="0,2,8,2"
+                       Visibility="Collapsed" />
+                <!-- Only the rows in view are made, as there can be thousands of stations -->
+                <ItemsControl x:Name="Stations" MaxHeight="300" Margin="-6,0,0,0" Focusable="False" VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+                    <ItemsControl.Template>
+                        <ControlTemplate TargetType="ItemsControl">
+                            <ScrollViewer x:Name="Scroller" CanContentScroll="True" Focusable="False" VerticalScrollBarVisibility="Auto">
+                                <ItemsPresenter />
+                            </ScrollViewer>
+                        </ControlTemplate>
+                    </ItemsControl.Template>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource Row}" Click="Favorite_Click" AutomationProperties.Name="{Binding Name}"
+                            <Button Style="{StaticResource Row}" Click="Station_Click" AutomationProperties.Name="{Binding Name}"
                                     IsEnabled="{Binding CanPick}" ToolTip="{Binding OnOtherButton}" ToolTipService.ShowOnDisabled="True">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="22" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
+                                    <controls:StarRating x:Name="Stars" Grid.Column="2" Value="{Binding Stars, Mode=OneWay}" IsReadOnly="True" IsHitTestVisible="False"
+                                                         StarSize="10" Spacing="1.5" Margin="8,0,4,0" VerticalAlignment="Center" EmptyBrush="#59FFFFFF" />
                                     <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12"
                                                Foreground="{DynamicResource AccentFillColorDefaultBrush}" VerticalAlignment="Center"
                                                Visibility="Hidden" />
@@ -116,6 +190,9 @@
                                     <Setter TargetName="Check" Property="Visibility" Value="Visible" />
                                     <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding Stars}" Value="0">
+                                    <Setter TargetName="Stars" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding CanPick}" Value="False">
                                     <Setter TargetName="Name" Property="Opacity" Value="0.5" />
                                 </DataTrigger>
@@ -123,9 +200,13 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </ScrollViewer>
 
             <Border Height="1" Background="#26FFFFFF" Margin="0,10,6,8" />
+            <!-- On the LCD: how many presets it shows -->
+            <DockPanel x:Name="CountRow" Margin="0,0,6,10" LastChildFill="False">
+                <TextBlock Text="Presets on the radio" FontSize="13" Foreground="#E6FFFFFF" VerticalAlignment="Center" />
+                <StackPanel x:Name="Counts" DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,-4,0" />
+            </DockPanel>
             <!-- Showing the second row of buttons -->
             <Button x:Name="SecondRowToggle" Style="{StaticResource Row}" Click="SecondRow_Click" Margin="-6,0,6,6"
                     AutomationProperties.Name="Show a second row of preset buttons, 7 to 12">
@@ -145,9 +226,9 @@
             </Button>
             <DockPanel Margin="0,0,6,0">
                 <Button x:Name="EmptyLink" DockPanel.Dock="Right" Style="{StaticResource Link}" Tag="&#xE894;" Content="Empty it"
-                        Click="Empty_Click" ToolTip="Take the station off this button (it stays in your favorites)" />
-                <Button Style="{StaticResource Link}" Tag="&#xE8A7;" Content="Open Favorites in the library" HorizontalAlignment="Left"
-                        Click="OpenFavorites_Click" />
+                        Click="Empty_Click" ToolTip="Take the station off this preset (it stays saved)" />
+                <Button Style="{StaticResource Link}" Tag="&#xE8A7;" Content="Open Saved stations" HorizontalAlignment="Left"
+                        Click="OpenSaved_Click" />
             </DockPanel>
         </StackPanel>
     </Border>

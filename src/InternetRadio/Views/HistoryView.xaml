@@ -24,9 +24,9 @@
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                            Visibility="{Binding Search, Converter={StaticResource InverseNullToVis}}" />
             </Grid>
-            <ComboBox Width="126" Margin="0,0,10,0" ItemsSource="{Binding LibraryOptions}" SelectedItem="{Binding SelectedLibrary}"
-                      ToolTip="Show the songs from stations in your library, the ones from stations that aren't, or both"
-                      AutomationProperties.Name="Library" VerticalContentAlignment="Center" />
+            <ComboBox Width="138" Margin="0,0,10,0" ItemsSource="{Binding LibraryOptions}" SelectedItem="{Binding SelectedLibrary}"
+                      ToolTip="Show the songs from your saved stations, the ones from other stations, or both"
+                      AutomationProperties.Name="Saved stations" VerticalContentAlignment="Center" />
             <Button Style="{StaticResource ToolButton}" Tag="&#xE8C8;" Content="Copy title" Command="{Binding CopyCommand}" />
             <Button Style="{StaticResource ToolButton}" Tag="&#xE774;" Content="Find on YouTube" Command="{Binding SearchWebCommand}" CommandParameter="youtube" />
             <Button Style="{StaticResource ToolButton}" Tag="&#xE8D6;" Content="Find on Spotify" Command="{Binding SearchWebCommand}" CommandParameter="spotify" />
@@ -43,7 +43,7 @@
                 <ContextMenu>
                     <MenuItem Header="Play this station" Icon="&#xE768;" Command="{Binding PlayStationCommand}" />
                     <!-- Only for a song whose station isn't in the library -->
-                    <MenuItem Header="Add station to library" Icon="&#xE710;" Command="{Binding AddToLibraryCommand}"
+                    <MenuItem Header="Save its station" Icon="&#xE74E;" Command="{Binding AddToLibraryCommand}"
                               Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVis}}" />
                     <MenuItem Header="Copy song title" Icon="&#xE8C8;" Command="{Binding CopyCommand}" />
                     <MenuItem Header="Add to liked songs" Icon="&#xEB51;" Command="{Binding LikeCommand}" />
@@ -57,28 +57,20 @@
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Time" Width="124" Binding="{Binding TimeText}" SortMemberPath="Time" ElementStyle="{StaticResource CellTextSecondary}" />
                 <DataGridTextColumn Header="Song" Width="2*" Binding="{Binding Title}" ElementStyle="{StaticResource CellText}" />
-                <DataGridTemplateColumn Header="Rating" Width="92" SortMemberPath="Rating">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <controls:StarRating Value="{Binding Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
-                                                 Margin="4,0" AutomationProperties.Name="Rating" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Station" Width="*" Binding="{Binding StationName}" ElementStyle="{StaticResource CellTextSecondary}" />
-                <!-- Whether the station the song played on is in the library (songs from My music count as added) -->
-                <DataGridTemplateColumn Header="Library" Width="96" SortMemberPath="InLibrary">
+                <!-- Whether the station the song played on is saved (songs from My music count as saved) -->
+                <DataGridTemplateColumn Header="Station saved" Width="110" SortMemberPath="InLibrary">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
                                 <TextBlock x:Name="Mark" Text="&#xE73E;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,6,0"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="Word" Text="Added" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="Word" Text="Saved" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding InLibrary}" Value="False">
                                     <Setter TargetName="Mark" Property="Visibility" Value="Hidden" />
-                                    <Setter TargetName="Word" Property="Text" Value="Not added" />
+                                    <Setter TargetName="Word" Property="Text" Value="Not saved" />
                                     <Setter TargetName="Word" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>

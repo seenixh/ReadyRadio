@@ -113,7 +113,7 @@
                         <CheckBox Content="Keep playing in the notification area when I close the window" IsChecked="{Binding CloseToTray}" Margin="0,4" />
                         <CheckBox Content="Show a notification when the song changes" IsChecked="{Binding ShowNotifications}" Margin="0,4" />
                         <CheckBox Content="Resume the last station when the app starts" IsChecked="{Binding ResumeOnStartup}" Margin="0,4" />
-                        <CheckBox Content="Rate songs and stations in partial stars (¼, ½ and ¾), not just whole stars" IsChecked="{Binding PartialStars}" Margin="0,4"
+                        <CheckBox Content="Rate stations in partial stars (¼, ½ and ¾), not just whole stars" IsChecked="{Binding PartialStars}" Margin="0,4"
                                   ToolTip="With this on, click the left part of a star for a quarter or half star. Ratings you've already given keep their stars either way." />
                     </StackPanel>
                 </Border>
@@ -161,7 +161,20 @@
                         <DockPanel Margin="0,0,0,8">
                             <TextBlock Text="Style" VerticalAlignment="Center" Width="160" />
                             <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding WidgetStyles}"
-                                      SelectedItem="{Binding SelectedWidgetStyle}" DisplayMemberPath="Display" />
+                                      SelectedItem="{Binding SelectedWidgetStyle}" DisplayMemberPath="Display" AutomationProperties.Name="Radio style"
+                                      ToolTip="Modern LCD shows the album art, with your presets as numbers on an LCD and the keys and the volume part of it. Vintage is a wooden table radio." />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8" IsEnabled="{Binding IsModern}">
+                            <TextBlock Text="LCD presets" VerticalAlignment="Center" Width="160" />
+                            <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding LcdCounts}"
+                                      SelectedItem="{Binding SelectedLcdCount}" DisplayMemberPath="Display" AutomationProperties.Name="Presets on the LCD"
+                                      ToolTip="How many presets the Modern LCD radio shows. Past 20, it grows a little taller with each ten. With fewer, the ones past them keep their stations." />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8" IsEnabled="{Binding IsModern}">
+                            <TextBlock Text="LCD color" VerticalAlignment="Center" Width="160" />
+                            <ComboBox Width="220" HorizontalAlignment="Left" ItemsSource="{Binding LcdColors}"
+                                      SelectedItem="{Binding SelectedLcdColor}" DisplayMemberPath="Display" AutomationProperties.Name="LCD color"
+                                      ToolTip="The color of the Modern LCD radio's numbers and symbols" />
                         </DockPanel>
                         <DockPanel Margin="0,0,0,8">
                             <TextBlock Text="Screen (modern radio)" VerticalAlignment="Center" Width="160" />
@@ -210,8 +223,9 @@
                         <CheckBox Content="Stand the modern radio's units on feet, each a piece of its own, like the vintage radio's" IsChecked="{Binding WidgetFeet}" Margin="0,4"
                                   ToolTip="Each unit stands on two feet on the one below it, with a gap between them." />
                         <TextBlock Text="Keys and weather" Style="{StaticResource SubsectionTitle}" />
-                        <CheckBox Content="Show a second row of preset buttons, 7 to 12, under the first" IsChecked="{Binding SecondPresetRow}" Margin="0,4"
-                                  ToolTip="Shift+1 to Shift+6 on the keyboard press them. Hidden, they keep their stations." />
+                        <CheckBox Content="Show a second row of preset buttons on the vintage radio, 7 to 12, under the first" IsChecked="{Binding SecondPresetRow}" Margin="0,4"
+                                  IsEnabled="{Binding IsVintage}" ToolTipService.ShowOnDisabled="True"
+                                  ToolTip="Shift+1 to Shift+6 on the keyboard press them. Hidden, they keep their stations. The Modern LCD radio shows as many presets as you choose under LCD presets." />
                         <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />
                         <CheckBox Content="Show the WX key on the radio, for your local weather (on the modern radio it's also the weather alert light)" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
                         <CheckBox Content="While the weather plays, show the local forecast in the modern radio's album art window" IsChecked="{Binding WeatherReportOnScreen}" Margin="0,4"
@@ -338,7 +352,7 @@
                             </StackPanel>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                   Text="Tip: drag the radio anywhere, and drag its bottom-right corner (or hold Ctrl and scroll over it) to resize it. To move the world map, VU meters, spectrum analyzer or equalizer above or below the radio, or into another order, drag it by the grip that shows at its left edge. Hover the VU meters for keys to switch what the needles show, stack them beside the spectrum analyzer, choose what plays inside them and how strongly, and pick their colors; when they share a piece with the analyzer, drag the grip on top of either to swap them, and drag the grab bar beside stacked meters' grip up to make them and the analyzer taller. On the modern radio, click the tuning bar to jump, scroll over it to change station, and hover the screen to switch between album art and the visualizer. Press M (or the gauge button) on either radio to show or hide the VU meters, S (or the chart button) for the spectrum analyzer, and E (or the sliders button) for the equalizer, and W (or the globe button) for the world map. Click the analyzer's right half for the next look and its left half for the next pattern. On the equalizer, drag a fader or the LEVEL knob, scroll over it, or double-click it for 0 dB. On the map, hover over a dot to see what's on and click it to play; MINE and ALL switch between your stations and every station. On the vintage radio, scroll over the knobs and press BAND to switch between all stations, favorites, local stations and your lists. WX, on either radio, plays the weather band and lights up for weather alerts. Right-click either one for more." />
+                                   Text="Tip: drag the radio anywhere, and drag its bottom-right corner (or hold Ctrl and scroll over it) to resize it. To move the world map, VU meters, spectrum analyzer or equalizer above or below the radio, or into another order, drag it by the grip that shows at its left edge. Hover the VU meters for keys to switch what the needles show, stack them beside the spectrum analyzer, choose what plays inside them and how strongly, and pick their colors; when they share a piece with the analyzer, drag the grip on top of either to swap them, and drag the grab bar beside stacked meters' grip up to make them and the analyzer taller. On the modern radio, click the tuning bar to jump, scroll over it to change station, and hover the screen to switch between album art and the visualizer. Press M (or the gauge button) on either radio to show or hide the VU meters, S (or the chart button) for the spectrum analyzer, and E (or the sliders button) for the equalizer, and W (or the globe button) for the world map. Click the analyzer's right half for the next look and its left half for the next pattern. On the equalizer, drag a fader or the LEVEL knob, scroll over it, or double-click it for 0 dB. On the map, hover over a dot to see what's on and click it to play; MINE and ALL switch between your saved stations and every station. On the vintage radio, scroll over the knobs and press BAND to switch between your saved stations, the top rated ones, local stations and your lists. WX, on either radio, plays the weather band and lights up for weather alerts. Right-click either one for more." />
                     </StackPanel>
                 </Border>
 
@@ -610,7 +624,7 @@
                     <StackPanel>
                         <TextBlock Text="Export" Style="{StaticResource SectionTitle}" />
                         <TextBlock TextWrapping="Wrap" Margin="0,0,0,10"
-                                   Text="Saves everything in one file: your settings, stations and lists, favorites and history, My music and liked songs, song and station ratings, local stations and weather, the covers you chose, and your visualizer presets. Import it here or on another PC to get it all back. Your song files and recordings stay where they are. The file includes the area you set for local stations and weather." />
+                                   Text="Saves everything in one file: your settings, stations with their stars, lists and history, My music and liked songs, local stations and weather, the covers you chose, and your visualizer presets. Import it here or on another PC to get it all back. Your song files and recordings stay where they are. The file includes the area you set for local stations and weather." />
                         <WrapPanel>
                             <Button Style="{StaticResource SoftButton}" Tag="&#xEDE1;" Content="Export everything…" Command="{Binding ExportCommand}" Margin="0,0,8,8" />
                             <Button Style="{StaticResource SoftButton}" Tag="&#xE8B5;" Content="Import an export…" Command="{Binding ImportCommand}" Margin="0,0,8,8" />
@@ -650,11 +664,11 @@
                         <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SectionTitle}" />
                         <TextBlock Style="{StaticResource Caption}" FontSize="13" LineHeight="22">
                             Ctrl+Space play / stop · Ctrl+← / → previous / next station · Ctrl+↑ / ↓ volume · Ctrl+M mute<LineBreak />
-                            Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio · F11 visualizer · Enter play · Del remove<LineBreak />
+                            Ctrl+D save the station, or remove it · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio · F11 visualizer · Enter play · Del remove<LineBreak />
                             Page tabs (Stations, History): drag a tab to move it, or Ctrl+Shift+← / → on the selected tab<LineBreak />
                             Settings: Ctrl+F find a setting · Enter go to the first found · ↑ / ↓ go through them · Esc clear the search<LineBreak />
-                            Radio: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X local weather · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
-                            Radio: 1 – 6 preset buttons · T VU meters' mode · A / P analyzer's look / pattern · I / Q equalizer in or out / next preset · W world map · Y lyrics panel (vintage radio)<LineBreak />
+                            Radio: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X local weather · F save the station, or remove it · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
+                            Radio: type a preset's number to play it (on Vintage, 1 – 6 for the first row and Shift+1 – 6 for the second) · T VU meters' mode · A / P analyzer's look / pattern · I / Q equalizer in or out / next preset · W world map · Y lyrics panel (vintage radio)<LineBreak />
                             Modern radio: V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover · R random station · Y lyrics over the screen<LineBreak />
                             Visualizer: ← / → change preset · L keep this preset · Y lyrics · Space play / stop · Esc close<LineBreak />
                             Your keyboard's media keys (play/pause, next, previous) work even when the app is in the background.

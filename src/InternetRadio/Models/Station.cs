@@ -16,7 +16,6 @@ public sealed class Station : ObservableObject
     private string? _tags;
     private string? _codec;
     private int _bitrate;
-    private bool _isFavorite;
     private DateTime? _lastPlayed;
     private int _playCount;
     private string? _notes;
@@ -24,6 +23,8 @@ public sealed class Station : ObservableObject
     private DateTime? _lastChecked;
     private bool _isCurrent;
     private bool _inLibrary;
+    private int _preset;
+    private bool _presetShown = true;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
@@ -85,7 +86,12 @@ public sealed class Station : ObservableObject
         set { if (Set(ref _bitrate, value)) OnPropertyChanged(nameof(Quality)); }
     }
 
-    public bool IsFavorite { get => _isFavorite; set => Set(ref _isFavorite, value); }
+    /// <summary>
+    /// The station was a favorite, in a library or a backup from before Ready Radio 1.9.8, which had favorites besides
+    /// the stars. Only read: such a station gets three stars as it's loaded, and this is cleared.
+    /// </summary>
+    [JsonPropertyName("IsFavorite"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WasFavorite { get; set; }
     public DateTime DateAdded { get; set; } = DateTime.Now;
     public DateTime? LastPlayed { get => _lastPlayed; set => Set(ref _lastPlayed, value); }
     public int PlayCount { get => _playCount; set => Set(ref _playCount, value); }
@@ -105,14 +111,40 @@ public sealed class Station : ObservableObject
     [JsonIgnore]
     public bool InLibrary { get => _inLibrary; set => Set(ref _inLibrary, value); }
 
+    /// <summary>The radio's preset the station is on, 1 to 50; 0 when it's on none.</summary>
+    [JsonIgnore]
+    public int Preset
+    {
+        get => _preset;
+        set
+        {
+            if (!Set(ref _preset, value)) return;
+            OnPropertyChanged(nameof(PresetOrder));
+            OnPropertyChanged(nameof(PresetTip));
+        }
+    }
+
+    /// <summary>The radio shows the station's preset: it's not one past the number of presets chosen.</summary>
+    [JsonIgnore]
+    public bool PresetShown { get => _presetShown; set { if (Set(ref _presetShown, value)) OnPropertyChanged(nameof(PresetTip)); } }
+
+    /// <summary>What a list sorts by its presets on: the stations with none come after the ones with a number, by name.</summary>
+    [JsonIgnore] public (int, string) PresetOrder => (_preset > 0 ? _preset : int.MaxValue, Name);
+
+    [JsonIgnore]
+    public string PresetTip => _preset == 0 ? "Not on a preset. Click to put it on one."
+        : _presetShown ? $"Preset {_preset} on the radio. Click to change it."
+        : $"Preset {_preset}, which the radio isn't showing now. Click to change it.";
+
     /// <summary>For a song from My music: the file. Null for a radio station.</summary>
     [JsonIgnore] public MusicTrack? Track { get; init; }
 
     [JsonIgnore] public bool IsLocal => Track != null;
 
     /// <summary>
-    /// How the user rated the station: 0 (not rated) to 5 stars, in quarter steps. Kept in station-ratings.json by
-    /// the station's directory id or stream address, so every copy of the station shows the same stars.
+    /// How the user rated the station: 0 (not rated) to 3 stars, in quarter steps. Kept in station-ratings.json by
+    /// the station's directory id or stream address, so every copy of the station shows the same stars. Giving stars to
+    /// a station that isn't saved saves it.
     /// </summary>
     [JsonIgnore]
     public double Rating
@@ -170,7 +202,6 @@ public sealed class Station : ObservableObject
         Tags = Tags,
         Codec = Codec,
         Bitrate = Bitrate,
-        IsFavorite = IsFavorite,
         Notes = Notes,
     };
 
@@ -185,7 +216,6 @@ public sealed class Station : ObservableObject
         Tags = other.Tags;
         Codec = other.Codec;
         Bitrate = other.Bitrate;
-        IsFavorite = other.IsFavorite;
         Notes = other.Notes;
     }
 }

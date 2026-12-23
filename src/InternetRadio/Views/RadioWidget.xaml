@@ -285,564 +285,579 @@
         </Style>
     </Window.Resources>
 
-    <controls:UnclippedGrid x:Name="Root" Margin="16,12,16,18">
+    <controls:UnclippedGrid x:Name="Root" Margin="16,12,16,18" RenderTransformOrigin="0.5,0.5">
         <Grid.LayoutTransform>
             <ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1" />
         </Grid.LayoutTransform>
-        <!-- Rows: the title bar (app mode), map, meters, analyzer and equalizer above, the radio, then equalizer,
-             analyzer, meters and map below -->
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+        <!-- Turns the radio around, for the battery easter egg -->
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="Turn" ScaleX="1" ScaleY="1" />
+        </Grid.RenderTransform>
 
-        <!-- App mode: the title bar, with the app's name and keys for the library, minimize and close. It's the top of
-             the topmost piece, not a piece of its own: no feet, and its lower edge lies over the piece's top edge, drawn
-             above it. On the cabinet, the cabinet reaches up under it; on a piece, it has that piece's plate and corners
-             (ApplyTitleBar). Its shadow is drawn under the pieces, so it only shows around the bar.
-             Drag it to move the radio. Its name and keys keep their size when the radio is resized (see RadioChrome). -->
-        <Border x:Name="TitleShadow" Grid.Row="0" Width="600" VerticalAlignment="Top" Margin="0,0,0,-8" Panel.ZIndex="-1"
-                Height="{Binding ActualHeight, ElementName=TitleBar}" Visibility="Collapsed"
-                Background="#2A160A" CornerRadius="8,8,0,0" IsHitTestVisible="False">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
-            </Border.Effect>
-        </Border>
-        <Grid x:Name="TitleBar" Grid.Row="0" Width="600" Margin="0,0,0,-8" Panel.ZIndex="1" Visibility="Collapsed"
-              MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
-            <Grid.ContextMenu>
-                <ContextMenu />
-            </Grid.ContextMenu>
-            <!-- Outside the strip, so it's the radio's size like the pieces: its corners and grain match theirs -->
-            <controls:BrushedPlate x:Name="TitlePlate" IsHitTestVisible="False" />
-            <Grid x:Name="TitleStrip" Height="32" Background="Transparent">
-                <!-- Its sides keep clear of the round corners of what it's on (ApplyTitleBar). The keys show only while
-                     the pointer is over the radio, or one of them has the keyboard's focus (ShowTitleKeys). -->
-                <DockPanel x:Name="TitleContent" Margin="12,0,7,0">
-                    <StackPanel x:Name="TitleKeys" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0">
-                        <Button Style="{StaticResource TitleKey}" Content="&#xE8F1;" Click="TitleLibrary_Click"
-                                ToolTip="Open the library" AutomationProperties.Name="Open the library" />
-                        <Button Style="{StaticResource TitleKey}" Content="&#xE921;" Click="TitleMinimize_Click"
-                                ToolTip="Minimize" AutomationProperties.Name="Minimize" />
-                        <Button Style="{StaticResource TitleKey}" Content="&#xE8BB;" Click="TitleClose_Click"
-                                ToolTip="Close" AutomationProperties.Name="Close" />
-                    </StackPanel>
-                    <Image Source="pack://application:,,,/Assets/radio-small.png" Width="16" Height="16" VerticalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock x:Name="TitleText" Text="Ready Radio" Margin="8,0,0,1" VerticalAlignment="Center" FontFamily="Georgia" FontStyle="Italic"
-                               FontWeight="Bold" FontSize="13.5" Foreground="#EBD49C" />
-                </DockPanel>
+        <!-- The front: all the pieces -->
+        <controls:UnclippedGrid x:Name="Body">
+            <!-- Rows: the title bar (app mode), map, meters, analyzer and equalizer above, the radio, then equalizer,
+                 analyzer, meters and map below -->
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- App mode: the title bar, with the app's name and keys for the library, minimize and close. It's the top of
+                 the topmost piece, not a piece of its own: no feet, and its lower edge lies over the piece's top edge, drawn
+                 above it. On the cabinet, the cabinet reaches up under it; on a piece, it has that piece's plate and corners
+                 (ApplyTitleBar). Its shadow is drawn under the pieces, so it only shows around the bar.
+                 Drag it to move the radio. Its name and keys keep their size when the radio is resized (see RadioChrome). -->
+            <Border x:Name="TitleShadow" Grid.Row="0" Width="600" VerticalAlignment="Top" Margin="0,0,0,-8" Panel.ZIndex="-1"
+                    Height="{Binding ActualHeight, ElementName=TitleBar}" Visibility="Collapsed"
+                    Background="#2A160A" CornerRadius="8,8,0,0" IsHitTestVisible="False">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
+                </Border.Effect>
+            </Border>
+            <Grid x:Name="TitleBar" Grid.Row="0" Width="600" Margin="0,0,0,-8" Panel.ZIndex="1" Visibility="Collapsed"
+                  MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+                <Grid.ContextMenu>
+                    <ContextMenu />
+                </Grid.ContextMenu>
+                <!-- Outside the strip, so it's the radio's size like the pieces: its corners and grain match theirs -->
+                <controls:BrushedPlate x:Name="TitlePlate" IsHitTestVisible="False" />
+                <Grid x:Name="TitleStrip" Height="32" Background="Transparent">
+                    <!-- Its sides keep clear of the round corners of what it's on (ApplyTitleBar). The keys show only while
+                         the pointer is over the radio, or one of them has the keyboard's focus (ShowTitleKeys). -->
+                    <DockPanel x:Name="TitleContent" Margin="12,0,7,0">
+                        <StackPanel x:Name="TitleKeys" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0">
+                            <Button Style="{StaticResource TitleKey}" Content="&#xE8F1;" Click="TitleLibrary_Click"
+                                    ToolTip="Open the library" AutomationProperties.Name="Open the library" />
+                            <Button Style="{StaticResource TitleKey}" Content="&#xE921;" Click="TitleMinimize_Click"
+                                    ToolTip="Minimize" AutomationProperties.Name="Minimize" />
+                            <Button Style="{StaticResource TitleKey}" Content="&#xE8BB;" Click="TitleClose_Click"
+                                    ToolTip="Close" AutomationProperties.Name="Close" />
+                        </StackPanel>
+                        <Image Source="pack://application:,,,/Assets/radio-small.png" Width="16" Height="16" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock x:Name="TitleText" Text="Ready Radio" Margin="8,0,0,1" VerticalAlignment="Center" FontFamily="Georgia" FontStyle="Italic"
+                                   FontWeight="Bold" FontSize="13.5" Foreground="#EBD49C" />
+                    </DockPanel>
+                </Grid>
             </Grid>
-        </Grid>
 
-        <!-- World map (optional), on its own plate like the meters -->
-        <Grid x:Name="MapHost" Grid.Row="1" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
-              MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
-            <Grid.ContextMenu>
-                <ContextMenu />
-            </Grid.ContextMenu>
-            <!-- Feet: it stands on the piece below, like the radio -->
+            <!-- World map (optional), on its own plate like the meters -->
+            <Grid x:Name="MapHost" Grid.Row="1" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
+                  MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+                <Grid.ContextMenu>
+                    <ContextMenu />
+                </Grid.ContextMenu>
+                <!-- Feet: it stands on the piece below, like the radio -->
+                <Border Style="{StaticResource LeftFoot}" />
+                <Border Style="{StaticResource RightFoot}" />
+                <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
+                    </Border.Effect>
+                </Border>
+                <Viewbox Stretch="Uniform">
+                    <Grid Width="640" Height="330">
+                        <controls:BrushedPlate x:Name="MapPlate" />
+                        <controls:MapDeck x:Name="WorldMapDeck" Margin="20" AutomationProperties.Name="World map" />
+                    </Grid>
+                </Viewbox>
+            </Grid>
+
+            <!-- VU meters (optional), above or below the radio -->
+            <Grid x:Name="MeterHost" Grid.Row="2" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
+                  MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+                <Grid.ContextMenu>
+                    <ContextMenu />
+                </Grid.ContextMenu>
+                <!-- Feet: it stands on the piece below, like the radio -->
+                <Border Style="{StaticResource LeftFoot}" />
+                <Border Style="{StaticResource RightFoot}" />
+                <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
+                    </Border.Effect>
+                </Border>
+                <!-- The meters on their own brushed plate, scaled to the cabinet's width -->
+                <Viewbox Stretch="Uniform">
+                    <!-- With the analyzer put together with the meters, it moves in here too (see MeterSpectrumPanel) -->
+                    <Grid Width="640">
+                        <controls:BrushedPlate x:Name="MeterPlate" />
+                        <controls:MeterSpectrumPanel x:Name="MeterUnit" Margin="20">
+                            <controls:VuMeterDeck x:Name="Meters" AutomationProperties.Name="VU meters" />
+                        </controls:MeterSpectrumPanel>
+                    </Grid>
+                </Viewbox>
+            </Grid>
+
+            <!-- Spectrum analyzer (optional), on its own plate like the meters -->
+            <Grid x:Name="SpectrumHost" Grid.Row="3" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
+                  MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+                <Grid.ContextMenu>
+                    <ContextMenu />
+                </Grid.ContextMenu>
+                <!-- Feet: it stands on the piece below, like the radio -->
+                <Border Style="{StaticResource LeftFoot}" />
+                <Border Style="{StaticResource RightFoot}" />
+                <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
+                    </Border.Effect>
+                </Border>
+                <Viewbox Stretch="Uniform">
+                    <!-- As tall as the analyzer, which its grab bar makes up to twice its usual height -->
+                    <Grid Width="640">
+                        <controls:BrushedPlate x:Name="SpectrumPlate" />
+                        <Border x:Name="SpectrumSlot" Margin="20">
+                            <controls:SpectrumDeck x:Name="Spectrum" AutomationProperties.Name="Spectrum analyzer" />
+                        </Border>
+                    </Grid>
+                </Viewbox>
+            </Grid>
+
+            <!-- Graphic equalizer (optional), on its own plate like the meters -->
+            <Grid x:Name="EqualizerHost" Grid.Row="6" Width="600" Margin="0,14,0,0" Visibility="Collapsed"
+                  MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+                <Grid.ContextMenu>
+                    <ContextMenu />
+                </Grid.ContextMenu>
+                <!-- Feet: it stands on the piece below, like the radio -->
+                <Border Style="{StaticResource LeftFoot}" />
+                <Border Style="{StaticResource RightFoot}" />
+                <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
+                    </Border.Effect>
+                </Border>
+                <Viewbox Stretch="Uniform">
+                    <Grid Width="640" Height="192">
+                        <controls:BrushedPlate x:Name="EqualizerPlate" />
+                        <controls:EqualizerDeck x:Name="Equalizer" Margin="20" AutomationProperties.Name="Equalizer" />
+                    </Grid>
+                </Viewbox>
+            </Grid>
+
+            <!-- Lyrics panel (optional), on its own plate like the meters -->
+            <Grid x:Name="LyricsHost" Grid.Row="7" Width="600" Margin="0,14,0,0" Visibility="Collapsed"
+                  MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+                <Grid.ContextMenu>
+                    <ContextMenu />
+                </Grid.ContextMenu>
+                <!-- Feet: it stands on the piece below, like the radio -->
+                <Border Style="{StaticResource LeftFoot}" />
+                <Border Style="{StaticResource RightFoot}" />
+                <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
+                    </Border.Effect>
+                </Border>
+                <Viewbox Stretch="Uniform">
+                    <!-- As tall as the panel, which its grab bar makes taller or shorter -->
+                    <Grid Width="640">
+                        <controls:BrushedPlate x:Name="LyricsPlate" />
+                        <controls:LyricsDeck x:Name="LyricsUnit" Margin="20" />
+                    </Grid>
+                </Viewbox>
+            </Grid>
+
+            <Grid x:Name="RadioPart" Grid.Row="5">
+            <!-- Feet -->
             <Border Style="{StaticResource LeftFoot}" />
             <Border Style="{StaticResource RightFoot}" />
-            <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
+
+            <!-- Shadow. The cabinet's height (330) grows by a row with the second row of preset buttons (ApplyPresetRows). -->
+            <Border x:Name="CabinetShadow" Width="600" Height="330" CornerRadius="34" Background="#2A160A">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
                 </Border.Effect>
             </Border>
-            <Viewbox Stretch="Uniform">
-                <Grid Width="640" Height="330">
-                    <controls:BrushedPlate x:Name="MapPlate" />
-                    <controls:MapDeck x:Name="WorldMapDeck" Margin="20" AutomationProperties.Name="World map" />
-                </Grid>
-            </Viewbox>
-        </Grid>
 
-        <!-- VU meters (optional), above or below the radio -->
-        <Grid x:Name="MeterHost" Grid.Row="2" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
-              MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
-            <Grid.ContextMenu>
-                <ContextMenu />
-            </Grid.ContextMenu>
-            <!-- Feet: it stands on the piece below, like the radio -->
-            <Border Style="{StaticResource LeftFoot}" />
-            <Border Style="{StaticResource RightFoot}" />
-            <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
-                </Border.Effect>
-            </Border>
-            <!-- The meters on their own brushed plate, scaled to the cabinet's width -->
-            <Viewbox Stretch="Uniform">
-                <!-- With the analyzer put together with the meters, it moves in here too (see MeterSpectrumPanel) -->
-                <Grid Width="640">
-                    <controls:BrushedPlate x:Name="MeterPlate" />
-                    <controls:MeterSpectrumPanel x:Name="MeterUnit" Margin="20">
-                        <controls:VuMeterDeck x:Name="Meters" AutomationProperties.Name="VU meters" />
-                    </controls:MeterSpectrumPanel>
-                </Grid>
-            </Viewbox>
-        </Grid>
+            <!-- The cabinet in the chosen panel finish, like the units on it. With no finish chosen, or the cabinet's own,
+                 this stays hidden and the cabinet below shows its walnut. -->
+            <controls:BrushedPlate x:Name="CabinetPlate" Width="600" Height="330" CornerRadius="34" Visibility="Collapsed" IsHitTestVisible="False" />
 
-        <!-- Spectrum analyzer (optional), on its own plate like the meters -->
-        <Grid x:Name="SpectrumHost" Grid.Row="3" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
-              MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
-            <Grid.ContextMenu>
-                <ContextMenu />
-            </Grid.ContextMenu>
-            <!-- Feet: it stands on the piece below, like the radio -->
-            <Border Style="{StaticResource LeftFoot}" />
-            <Border Style="{StaticResource RightFoot}" />
-            <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
-                </Border.Effect>
-            </Border>
-            <Viewbox Stretch="Uniform">
-                <!-- As tall as the analyzer, which its grab bar makes up to twice its usual height -->
-                <Grid Width="640">
-                    <controls:BrushedPlate x:Name="SpectrumPlate" />
-                    <Border x:Name="SpectrumSlot" Margin="20">
-                        <controls:SpectrumDeck x:Name="Spectrum" AutomationProperties.Name="Spectrum analyzer" />
-                    </Border>
-                </Grid>
-            </Viewbox>
-        </Grid>
+            <!-- Cabinet -->
+            <Border x:Name="Cabinet" Width="600" Height="330" CornerRadius="34" BorderThickness="3"
+                    MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+                <Border.BorderBrush>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#A8724A" Offset="0" />
+                        <GradientStop Color="#3A1E0D" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.BorderBrush>
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#8C5531" Offset="0" />
+                        <GradientStop Color="#6C3B1E" Offset="0.38" />
+                        <GradientStop Color="#7D4826" Offset="0.62" />
+                        <GradientStop Color="#4A2510" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Border.ContextMenu>
+                    <ContextMenu />
+                </Border.ContextMenu>
 
-        <!-- Graphic equalizer (optional), on its own plate like the meters -->
-        <Grid x:Name="EqualizerHost" Grid.Row="6" Width="600" Margin="0,14,0,0" Visibility="Collapsed"
-              MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
-            <Grid.ContextMenu>
-                <ContextMenu />
-            </Grid.ContextMenu>
-            <!-- Feet: it stands on the piece below, like the radio -->
-            <Border Style="{StaticResource LeftFoot}" />
-            <Border Style="{StaticResource RightFoot}" />
-            <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
-                </Border.Effect>
-            </Border>
-            <Viewbox Stretch="Uniform">
-                <Grid Width="640" Height="192">
-                    <controls:BrushedPlate x:Name="EqualizerPlate" />
-                    <controls:EqualizerDeck x:Name="Equalizer" Margin="20" AutomationProperties.Name="Equalizer" />
-                </Grid>
-            </Viewbox>
-        </Grid>
+                <Grid>
+                    <!-- The walnut's grain and varnish, hidden while the cabinet takes a panel finish -->
+                    <Grid x:Name="CabinetWood" IsHitTestVisible="False">
+                        <!-- Wood grain -->
+                        <Border CornerRadius="31" Opacity="0.16" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0.015,0.075" SpreadMethod="Reflect">
+                                    <GradientStop Color="#000000" Offset="0" />
+                                    <GradientStop Color="#00000000" Offset="0.35" />
+                                    <GradientStop Color="#40000000" Offset="0.6" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Border CornerRadius="31" Opacity="0.10" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="-0.02,0.19" SpreadMethod="Reflect">
+                                    <GradientStop Color="#FFE0B0" Offset="0" />
+                                    <GradientStop Color="#00FFE0B0" Offset="0.5" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <!-- Varnish gloss -->
+                        <Border CornerRadius="31,31,120,120" Height="130" VerticalAlignment="Top" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#3CFFFFFF" Offset="0" />
+                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
 
-        <!-- Lyrics panel (optional), on its own plate like the meters -->
-        <Grid x:Name="LyricsHost" Grid.Row="7" Width="600" Margin="0,14,0,0" Visibility="Collapsed"
-              MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
-            <Grid.ContextMenu>
-                <ContextMenu />
-            </Grid.ContextMenu>
-            <!-- Feet: it stands on the piece below, like the radio -->
-            <Border Style="{StaticResource LeftFoot}" />
-            <Border Style="{StaticResource RightFoot}" />
-            <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
-                </Border.Effect>
-            </Border>
-            <Viewbox Stretch="Uniform">
-                <!-- As tall as the panel, which its grab bar makes taller or shorter -->
-                <Grid Width="640">
-                    <controls:BrushedPlate x:Name="LyricsPlate" />
-                    <controls:LyricsDeck x:Name="LyricsUnit" Margin="20" />
-                </Grid>
-            </Viewbox>
-        </Grid>
+                    <!-- Front face -->
+                    <Grid x:Name="CabinetFace" Margin="22,20,22,20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
 
-        <Grid x:Name="RadioPart" Grid.Row="5">
-        <!-- Feet -->
-        <Border Style="{StaticResource LeftFoot}" />
-        <Border Style="{StaticResource RightFoot}" />
-
-        <!-- Shadow. The cabinet's height (330) grows by a row with the second row of preset buttons (ApplyPresetRows). -->
-        <Border x:Name="CabinetShadow" Width="600" Height="330" CornerRadius="34" Background="#2A160A">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
-            </Border.Effect>
-        </Border>
-
-        <!-- The cabinet in the chosen panel finish, like the units on it. With no finish chosen, or the cabinet's own,
-             this stays hidden and the cabinet below shows its walnut. -->
-        <controls:BrushedPlate x:Name="CabinetPlate" Width="600" Height="330" CornerRadius="34" Visibility="Collapsed" IsHitTestVisible="False" />
-
-        <!-- Cabinet -->
-        <Border x:Name="Cabinet" Width="600" Height="330" CornerRadius="34" BorderThickness="3"
-                MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#A8724A" Offset="0" />
-                    <GradientStop Color="#3A1E0D" Offset="1" />
-                </LinearGradientBrush>
-            </Border.BorderBrush>
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#8C5531" Offset="0" />
-                    <GradientStop Color="#6C3B1E" Offset="0.38" />
-                    <GradientStop Color="#7D4826" Offset="0.62" />
-                    <GradientStop Color="#4A2510" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
-            <Border.ContextMenu>
-                <ContextMenu />
-            </Border.ContextMenu>
-
-            <Grid>
-                <!-- The walnut's grain and varnish, hidden while the cabinet takes a panel finish -->
-                <Grid x:Name="CabinetWood" IsHitTestVisible="False">
-                    <!-- Wood grain -->
-                    <Border CornerRadius="31" Opacity="0.16" IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0.015,0.075" SpreadMethod="Reflect">
-                                <GradientStop Color="#000000" Offset="0" />
-                                <GradientStop Color="#00000000" Offset="0.35" />
-                                <GradientStop Color="#40000000" Offset="0.6" />
-                                <GradientStop Color="#00000000" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <Border CornerRadius="31" Opacity="0.10" IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="-0.02,0.19" SpreadMethod="Reflect">
-                                <GradientStop Color="#FFE0B0" Offset="0" />
-                                <GradientStop Color="#00FFE0B0" Offset="0.5" />
-                                <GradientStop Color="#00000000" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <!-- Varnish gloss -->
-                    <Border CornerRadius="31,31,120,120" Height="130" VerticalAlignment="Top" IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#3CFFFFFF" Offset="0" />
-                                <GradientStop Color="#00FFFFFF" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                </Grid>
-
-                <!-- Front face -->
-                <Grid x:Name="CabinetFace" Margin="22,20,22,20">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="190" />
-                        <ColumnDefinition Width="18" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Speaker -->
-                    <Border CornerRadius="18" BorderThickness="3" BorderBrush="{StaticResource Brass}">
-                        <Grid>
-                            <Border CornerRadius="15" Background="{StaticResource Cloth}" />
-                            <Border CornerRadius="15" IsHitTestVisible="False">
-                                <Border.Background>
-                                    <RadialGradientBrush>
-                                        <GradientStop Color="#00000000" Offset="0.35" />
-                                        <GradientStop Color="#80000000" Offset="1" />
-                                    </RadialGradientBrush>
-                                </Border.Background>
-                            </Border>
-                            <UniformGrid Rows="1" Columns="5" Margin="26,58,26,66" IsHitTestVisible="False">
-                                <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
-                                <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
-                                <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
-                                <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
-                                <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
-                            </UniformGrid>
-
-                            <!-- Magic eye -->
-                            <Grid Width="44" Height="44" VerticalAlignment="Top" Margin="0,8,0,0" ToolTip="Tuning eye — narrows when a station is locked in">
-                                <Ellipse Fill="{StaticResource BrassCap}" />
-                                <controls:MagicEye x:Name="Eye" Margin="4" />
-                            </Grid>
-
-                            <!-- Lamps -->
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,44">
-                                <Ellipse x:Name="OnLamp" Width="9" Height="9" Fill="#3A160C" Stroke="#20000000" />
-                                <TextBlock Text="ON" FontSize="7" FontWeight="Bold" Foreground="#F0DEB8" Margin="3,0,12,0" VerticalAlignment="Center" />
-                                <Ellipse x:Name="RecLamp" Width="9" Height="9" Fill="#3A0C0C" Stroke="#20000000" />
-                                <TextBlock Text="REC" FontSize="7" FontWeight="Bold" Foreground="#F0DEB8" Margin="3,0,0,0" VerticalAlignment="Center" />
-                            </StackPanel>
-
-                            <!-- Nameplate -->
-                            <Border VerticalAlignment="Bottom" Margin="24,0,24,13" CornerRadius="4" Padding="6,2,6,3"
-                                    Background="{StaticResource Brass}" BorderBrush="#6E4E18" BorderThickness="1">
-                                <TextBlock Text="Ready Radio" FontFamily="Georgia" FontStyle="Italic" FontWeight="Bold" FontSize="13"
-                                           Foreground="#3A2508" HorizontalAlignment="Center" />
-                            </Border>
-                        </Grid>
-                    </Border>
-
-                    <!-- Controls side -->
-                    <Grid Grid.Column="2">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="126" />
-                            <RowDefinition Height="10" />
-                            <RowDefinition Height="46" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-
-                        <!-- Tuning dial, filling the space down to the knobs: the printed scales and the needle at the top, and
-                             under them, printed on the same glass, the station and what's playing. It lights up with the radio. -->
-                        <Border Grid.RowSpan="3" CornerRadius="12" BorderThickness="3" BorderBrush="{StaticResource Brass}"
-                                MouseWheel="Dial_MouseWheel">
+                        <!-- Speaker -->
+                        <Border CornerRadius="18" BorderThickness="3" BorderBrush="{StaticResource Brass}">
                             <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="104" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Border Grid.RowSpan="3" CornerRadius="9" Background="{StaticResource DialOff}" />
-                                <Border x:Name="DialGlow" Grid.RowSpan="3" CornerRadius="9" Background="{StaticResource DialOn}" Opacity="0" />
-                                <controls:TuningDial x:Name="Dial" Margin="4,6,4,0"
-                                                     StationCount="{Binding StationCount}" HighlightIndex="{Binding TunedIndex}" IsOn="{Binding IsOn}"
-                                                     ToolTipService.InitialShowDelay="250" />
+                                <Border CornerRadius="15" Background="{StaticResource Cloth}" />
+                                <Border CornerRadius="15" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <RadialGradientBrush>
+                                            <GradientStop Color="#00000000" Offset="0.35" />
+                                            <GradientStop Color="#80000000" Offset="1" />
+                                        </RadialGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <UniformGrid Rows="1" Columns="5" Margin="26,58,26,66" IsHitTestVisible="False">
+                                    <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
+                                    <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
+                                    <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
+                                    <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
+                                    <Border Width="6" CornerRadius="3" Background="{StaticResource BrassBar}" HorizontalAlignment="Center" />
+                                </UniformGrid>
 
-                                <!-- The station and the song, under a printed rule. Double-click for the library. -->
-                                <Grid x:Name="DialText" Grid.Row="1" Margin="16,0,16,0" Background="Transparent" Cursor="Hand"
-                                      MouseLeftButtonDown="Display_MouseLeftButtonDown" ToolTip="Double-click to open the library">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="*" />
-                                    </Grid.RowDefinitions>
-                                    <Border x:Name="DialRule" Height="1" Margin="0,3,0,0" Background="#909C8A6C" />
-                                    <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,1,0,0">
-                                        <TextBlock x:Name="NameText" Text="{Binding DisplayName}" FontFamily="Georgia" FontWeight="Bold"
-                                                   FontSize="14.5" Foreground="#B8A27E" TextTrimming="CharacterEllipsis"
-                                                   HorizontalAlignment="Center" Margin="0,0,0,1" />
-                                        <Canvas x:Name="MarqueeHost" Height="16" ClipToBounds="True" SizeChanged="MarqueeHost_SizeChanged">
-                                            <TextBlock x:Name="LineText" Text="{Binding DisplayLine}" FontFamily="Georgia" FontStyle="Italic"
-                                                       FontSize="11.5" Foreground="#9C8A6C" />
-                                        </Canvas>
-                                    </StackPanel>
+                                <!-- Magic eye -->
+                                <Grid Width="44" Height="44" VerticalAlignment="Top" Margin="0,8,0,0" ToolTip="Tuning eye — narrows when a station is locked in">
+                                    <Ellipse Fill="{StaticResource BrassCap}" />
+                                    <controls:MagicEye x:Name="Eye" Margin="4" />
                                 </Grid>
 
-                                <TextBlock Grid.Row="2" Text="{Binding BandLabel}" FontFamily="Georgia" FontStyle="Italic" FontSize="9.5" FontWeight="Bold"
-                                           HorizontalAlignment="Left" Margin="12,1,0,4" IsHitTestVisible="False"
-                                           x:Name="BandText" Foreground="#9C8A6C" />
-                                <TextBlock Grid.Row="2" Text="{Binding PositionText}" FontFamily="Georgia" FontSize="9" HorizontalAlignment="Right"
-                                           Margin="0,1,12,4" IsHitTestVisible="False"
-                                           x:Name="PositionTextBlock" Foreground="#9C8A6C" />
-                                <Border Grid.RowSpan="3" CornerRadius="9,9,60,60" Height="38" VerticalAlignment="Top" IsHitTestVisible="False">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#40FFFFFF" Offset="0" />
-                                            <GradientStop Color="#00FFFFFF" Offset="1" />
-                                        </LinearGradientBrush>
-                                    </Border.Background>
+                                <!-- Lamps -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,44">
+                                    <Ellipse x:Name="OnLamp" Width="9" Height="9" Fill="#3A160C" Stroke="#20000000" />
+                                    <TextBlock Text="ON" FontSize="7" FontWeight="Bold" Foreground="#F0DEB8" Margin="3,0,12,0" VerticalAlignment="Center" />
+                                    <Ellipse x:Name="RecLamp" Width="9" Height="9" Fill="#3A0C0C" Stroke="#20000000" />
+                                    <TextBlock Text="REC" FontSize="7" FontWeight="Bold" Foreground="#F0DEB8" Margin="3,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <!-- Nameplate -->
+                                <Border VerticalAlignment="Bottom" Margin="24,0,24,13" CornerRadius="4" Padding="6,2,6,3"
+                                        Background="{StaticResource Brass}" BorderBrush="#6E4E18" BorderThickness="1">
+                                    <TextBlock Text="Ready Radio" FontFamily="Georgia" FontStyle="Italic" FontWeight="Bold" FontSize="13"
+                                               Foreground="#3A2508" HorizontalAlignment="Center" />
                                 </Border>
                             </Grid>
                         </Border>
 
-                        <!-- Knobs and keys. With the second row of preset buttons, it grows at the bottom to make room
-                             for it, so the first row stays where it is (ApplyPresetRows). -->
-                        <Grid x:Name="ControlsGrid" Grid.Row="3" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="VolumeColumn" Width="82" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition x:Name="TuningColumn" Width="82" />
-                            </Grid.ColumnDefinitions>
+                        <!-- Controls side -->
+                        <Grid Grid.Column="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="126" />
+                                <RowDefinition Height="10" />
+                                <RowDefinition Height="46" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
 
-                            <!-- Volume knob -->
-                            <StackPanel VerticalAlignment="Center">
-                                <Grid x:Name="VolumeKnob" Width="72" Height="72" Background="Transparent" Cursor="Hand"
-                                      MouseWheel="Knob_MouseWheel" MouseLeftButtonDown="Knob_MouseLeftButtonDown"
-                                      MouseMove="Knob_MouseMove" MouseLeftButtonUp="Knob_MouseLeftButtonUp"
-                                      ToolTip="Volume — drag around or scroll">
-                                    <Ellipse Fill="#1A0D05">
-                                        <Ellipse.Effect>
-                                            <DropShadowEffect ShadowDepth="3" BlurRadius="6" Opacity="0.6" Direction="270" />
-                                        </Ellipse.Effect>
-                                    </Ellipse>
-                                    <Grid Margin="4" RenderTransformOrigin="0.5,0.5">
-                                        <Grid.RenderTransform>
-                                            <RotateTransform Angle="{Binding VolumeAngle}" />
-                                        </Grid.RenderTransform>
-                                        <Ellipse Fill="{StaticResource Bakelite}" />
-                                        <Ellipse Margin="1" Stroke="#38FFFFFF" StrokeThickness="4" StrokeDashArray="0.4 1.1" />
-                                        <Rectangle Width="4" Height="15" RadiusX="2" RadiusY="2" Fill="#F4E6C4" VerticalAlignment="Top" Margin="0,5,0,0" />
+                            <!-- Tuning dial, filling the space down to the knobs: the printed scales and the needle at the top, and
+                                 under them, printed on the same glass, the station and what's playing. It lights up with the radio. -->
+                            <Border Grid.RowSpan="3" CornerRadius="12" BorderThickness="3" BorderBrush="{StaticResource Brass}"
+                                    MouseWheel="Dial_MouseWheel">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="104" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Border Grid.RowSpan="3" CornerRadius="9" Background="{StaticResource DialOff}" />
+                                    <Border x:Name="DialGlow" Grid.RowSpan="3" CornerRadius="9" Background="{StaticResource DialOn}" Opacity="0" />
+                                    <controls:TuningDial x:Name="Dial" Margin="4,6,4,0"
+                                                         StationCount="{Binding StationCount}" HighlightIndex="{Binding TunedIndex}" IsOn="{Binding IsOn}"
+                                                         ToolTipService.InitialShowDelay="250" />
+
+                                    <!-- The station and the song, under a printed rule. Double-click for the library. -->
+                                    <Grid x:Name="DialText" Grid.Row="1" Margin="16,0,16,0" Background="Transparent" Cursor="Hand"
+                                          MouseLeftButtonDown="Display_MouseLeftButtonDown" ToolTip="Double-click to open the library">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Border x:Name="DialRule" Height="1" Margin="0,3,0,0" Background="#909C8A6C" />
+                                        <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,1,0,0">
+                                            <TextBlock x:Name="NameText" Text="{Binding DisplayName}" FontFamily="Georgia" FontWeight="Bold"
+                                                       FontSize="14.5" Foreground="#B8A27E" TextTrimming="CharacterEllipsis"
+                                                       HorizontalAlignment="Center" Margin="0,0,0,1" />
+                                            <Canvas x:Name="MarqueeHost" Height="16" ClipToBounds="True" SizeChanged="Marquee_SizeChanged">
+                                                <TextBlock x:Name="LineText" Text="{Binding DisplayLine}" FontFamily="Georgia" FontStyle="Italic"
+                                                           FontSize="11.5" Foreground="#9C8A6C" SizeChanged="Marquee_SizeChanged" />
+                                            </Canvas>
+                                        </StackPanel>
                                     </Grid>
-                                    <Ellipse Width="26" Height="26" Fill="{StaticResource BrassCap}" IsHitTestVisible="False" />
-                                    <Ellipse Margin="9" IsHitTestVisible="False">
-                                        <Ellipse.Fill>
-                                            <RadialGradientBrush GradientOrigin="0.3,0.25" Center="0.3,0.25" RadiusX="0.6" RadiusY="0.6">
+
+                                    <TextBlock Grid.Row="2" Text="{Binding BandLabel}" FontFamily="Georgia" FontStyle="Italic" FontSize="9.5" FontWeight="Bold"
+                                               HorizontalAlignment="Left" Margin="12,1,0,4" IsHitTestVisible="False"
+                                               x:Name="BandText" Foreground="#9C8A6C" />
+                                    <TextBlock Grid.Row="2" Text="{Binding PositionText}" FontFamily="Georgia" FontSize="9" HorizontalAlignment="Right"
+                                               Margin="0,1,12,4" IsHitTestVisible="False"
+                                               x:Name="PositionTextBlock" Foreground="#9C8A6C" />
+                                    <Border Grid.RowSpan="3" CornerRadius="9,9,60,60" Height="38" VerticalAlignment="Top" IsHitTestVisible="False">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                                 <GradientStop Color="#40FFFFFF" Offset="0" />
                                                 <GradientStop Color="#00FFFFFF" Offset="1" />
-                                            </RadialGradientBrush>
-                                        </Ellipse.Fill>
-                                    </Ellipse>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
                                 </Grid>
-                                <TextBlock x:Name="VolumeLabel" Text="VOLUME" FontSize="8" FontWeight="Bold" Foreground="#F0DCB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
-                            </StackPanel>
+                            </Border>
 
-                            <!-- Piano keys -->
-                            <StackPanel x:Name="KeyRow" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,8">
-                                <!-- WX: plays the local weather without changing the band, and stays down while it does.
-                                     The pilot bulb above it lights in a weather alert's color, blinking until the alert has been
-                                     seen; with the WX key hidden, it sits above BAND. -->
-                                <Grid x:Name="WxHost">
-                                    <Button x:Name="WxKey" Style="{StaticResource KeyButton}" Click="Wx_Click"
-                                            AutomationProperties.Name="Weather band">
-                                        <StackPanel>
-                                            <TextBlock Text="&#xE753;" Style="{StaticResource KeyGlyph}" />
-                                            <TextBlock Text="WX" Style="{StaticResource KeyCaption}" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Grid x:Name="AlertBulb" Width="13" Height="13" VerticalAlignment="Top" HorizontalAlignment="Center"
-                                          IsHitTestVisible="False">
-                                        <Grid.RenderTransform>
-                                            <TranslateTransform Y="-18" />
-                                        </Grid.RenderTransform>
-                                        <!-- Its light on the cabinet around it -->
-                                        <Ellipse x:Name="BulbGlow" Margin="-10" Opacity="0" />
-                                        <!-- Brass bezel and its seat -->
-                                        <Ellipse Fill="{StaticResource BrassCap}">
+                            <!-- Knobs and keys. With the second row of preset buttons, it grows at the bottom to make room
+                                 for it, so the first row stays where it is (ApplyPresetRows). -->
+                            <Grid x:Name="ControlsGrid" Grid.Row="3" Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition x:Name="VolumeColumn" Width="82" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition x:Name="TuningColumn" Width="82" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Volume knob -->
+                                <StackPanel VerticalAlignment="Center">
+                                    <Grid x:Name="VolumeKnob" Width="72" Height="72" Background="Transparent" Cursor="Hand"
+                                          MouseWheel="Knob_MouseWheel" MouseLeftButtonDown="Knob_MouseLeftButtonDown"
+                                          MouseMove="Knob_MouseMove" MouseLeftButtonUp="Knob_MouseLeftButtonUp"
+                                          ToolTip="Volume — drag around or scroll">
+                                        <Ellipse Fill="#1A0D05">
                                             <Ellipse.Effect>
-                                                <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.6" Direction="270" />
+                                                <DropShadowEffect ShadowDepth="3" BlurRadius="6" Opacity="0.6" Direction="270" />
                                             </Ellipse.Effect>
                                         </Ellipse>
-                                        <Ellipse Margin="1.5" Fill="#2A1408" />
-                                        <!-- The glass dome: dark when off, lit from inside when on -->
-                                        <Ellipse x:Name="BulbGlass" Margin="2" />
-                                        <Ellipse x:Name="BulbLit" Margin="2" Opacity="0" />
-                                        <!-- A highlight on the glass -->
-                                        <Ellipse Margin="3.6,3.2,6.4,6.6">
+                                        <Grid Margin="4" RenderTransformOrigin="0.5,0.5">
+                                            <Grid.RenderTransform>
+                                                <RotateTransform Angle="{Binding VolumeAngle}" />
+                                            </Grid.RenderTransform>
+                                            <Ellipse Fill="{StaticResource Bakelite}" />
+                                            <Ellipse Margin="1" Stroke="#38FFFFFF" StrokeThickness="4" StrokeDashArray="0.4 1.1" />
+                                            <Rectangle Width="4" Height="15" RadiusX="2" RadiusY="2" Fill="#F4E6C4" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                        </Grid>
+                                        <Ellipse Width="26" Height="26" Fill="{StaticResource BrassCap}" IsHitTestVisible="False" />
+                                        <Ellipse Margin="9" IsHitTestVisible="False">
                                             <Ellipse.Fill>
-                                                <RadialGradientBrush>
-                                                    <GradientStop Color="#C8FFFFFF" Offset="0" />
+                                                <RadialGradientBrush GradientOrigin="0.3,0.25" Center="0.3,0.25" RadiusX="0.6" RadiusY="0.6">
+                                                    <GradientStop Color="#40FFFFFF" Offset="0" />
                                                     <GradientStop Color="#00FFFFFF" Offset="1" />
                                                 </RadialGradientBrush>
                                             </Ellipse.Fill>
                                         </Ellipse>
                                     </Grid>
-                                </Grid>
-                                <Grid x:Name="BandHost">
-                                    <Button x:Name="BandKey" Style="{StaticResource KeyButton}" Click="Band_Click" AutomationProperties.Name="Band" ToolTip="Band: switch between all stations, favorites and your lists">
-                                        <StackPanel>
-                                            <TextBlock Text="&#xE8FD;" Style="{StaticResource KeyGlyph}" />
-                                            <TextBlock Text="BAND" Style="{StaticResource KeyCaption}" />
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
-                                <Button Style="{StaticResource KeyButton}" Click="Prev_Click" ToolTip="Previous station" AutomationProperties.Name="Previous station">
-                                    <StackPanel>
-                                        <TextBlock Text="&#xE892;" Style="{StaticResource KeyGlyph}" />
-                                        <TextBlock Text="BACK" Style="{StaticResource KeyCaption}" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="PowerKey" Style="{StaticResource KeyButton}" Click="Power_Click" ToolTip="Power — play / stop" AutomationProperties.Name="Power">
-                                    <StackPanel>
-                                        <!-- Drawn, so it stays smooth at any size -->
-                                        <Path Data="{StaticResource PowerSymbol}" Width="11" Height="12" Margin="0,1,0,1" Stretch="Uniform"
-                                              HorizontalAlignment="Center"
-                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                              StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                        <TextBlock Text="POWER" Style="{StaticResource KeyCaption}" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Style="{StaticResource KeyButton}" Click="Next_Click" ToolTip="Next station" AutomationProperties.Name="Next station">
-                                    <StackPanel>
-                                        <TextBlock Text="&#xE893;" Style="{StaticResource KeyGlyph}" />
-                                        <TextBlock Text="NEXT" Style="{StaticResource KeyCaption}" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Style="{StaticResource KeyButton}" Click="Fav_Click" ContextMenuOpening="Fav_RightClick" ToolTip="{Binding IsFavorite, Converter={StaticResource StationListTip}}" AutomationProperties.Name="{Binding IsFavorite, Converter={StaticResource StationListName}}">
-                                    <StackPanel>
-                                        <controls:FavoriteIcon Width="16" Height="16" Margin="0,-2" HorizontalAlignment="Center" IsAdded="{Binding IsFavorite, Mode=OneWay}" />
-                                        <TextBlock Text="FAV" Style="{StaticResource KeyCaption}" />
-                                    </StackPanel>
-                                </Button>
-                                <!-- LIKE, with the MENU key above it at the right end of the keys, level with the alert bulb at the
-                                     left end: keeping the radio on top, the units on it, the library and hiding it -->
-                                <Grid x:Name="LikeHost">
-                                    <Button x:Name="LikeKey" Style="{StaticResource KeyButton}" Click="Like_Click" ContextMenuOpening="Like_RightClick" ToolTip="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}}" AutomationProperties.Name="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}, ConverterParameter=Name}">
-                                        <StackPanel>
-                                            <controls:FavoriteIcon Width="16" Height="16" Margin="0,-2" HorizontalAlignment="Center" IsSong="True" IsAdded="{Binding Liked.IsCurrentLiked, Mode=OneWay}" />
-                                            <TextBlock Text="LIKE" Style="{StaticResource KeyCaption}" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="MenuButton" Style="{StaticResource MenuKey}" Click="MenuButton_Click"
-                                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="-24,0,0,0"
-                                            AutomationProperties.Name="Radio menu"
-                                            ToolTip="Menu: keep the radio on top, show the VU meters, analyzer, equalizer or map, open the library, or hide the radio">
-                                        <Button.RenderTransform>
-                                            <TranslateTransform Y="-19.5" />
-                                        </Button.RenderTransform>
-                                    </Button>
-                                </Grid>
-                            </StackPanel>
-
-                            <!-- Preset buttons 1 to 6, under the piano keys and level with the knobs' names. Hold one to put
-                                 the station playing on it, or right-click it to choose one of your favorites. -->
-                            <StackPanel x:Name="PresetRow" Grid.Column="1" HorizontalAlignment="Center"
-                                        VerticalAlignment="Bottom" Margin="0,0,0,4">
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[0]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[1]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[2]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[3]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[4]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[5]}" Click="Preset_Click" />
+                                    <TextBlock x:Name="VolumeLabel" Text="VOLUME" FontSize="8" FontWeight="Bold" Foreground="#F0DCB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
                                 </StackPanel>
-                                <!-- The second row, 7 to 12, when it's on -->
-                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0"
-                                            Visibility="{Binding SecondPresetRow, Converter={StaticResource BoolToVis}}">
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[6]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[7]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[8]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[9]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[10]}" Click="Preset_Click" />
-                                    <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[11]}" Click="Preset_Click" />
-                                </StackPanel>
-                            </StackPanel>
 
-                            <!-- Tuning knob -->
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                <Grid x:Name="TuningKnob" Width="72" Height="72" Background="Transparent" Cursor="Hand"
-                                      MouseWheel="Knob_MouseWheel" MouseLeftButtonDown="Knob_MouseLeftButtonDown"
-                                      MouseMove="Knob_MouseMove" MouseLeftButtonUp="Knob_MouseLeftButtonUp"
-                                      ToolTip="Tuning — drag around or scroll to change station">
-                                    <Ellipse Fill="#1A0D05">
-                                        <Ellipse.Effect>
-                                            <DropShadowEffect ShadowDepth="3" BlurRadius="6" Opacity="0.6" Direction="270" />
-                                        </Ellipse.Effect>
-                                    </Ellipse>
-                                    <Grid Margin="4" RenderTransformOrigin="0.5,0.5">
-                                        <Grid.RenderTransform>
-                                            <RotateTransform Angle="{Binding TuningAngle}" />
-                                        </Grid.RenderTransform>
-                                        <Ellipse Fill="{StaticResource Bakelite}" />
-                                        <Ellipse Margin="1" Stroke="#38FFFFFF" StrokeThickness="4" StrokeDashArray="0.4 1.1" />
-                                        <Rectangle Width="4" Height="15" RadiusX="2" RadiusY="2" Fill="#F4E6C4" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                <!-- Piano keys -->
+                                <StackPanel x:Name="KeyRow" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,8">
+                                    <!-- WX: plays the local weather without changing the band, and stays down while it does.
+                                         The pilot bulb above it lights in a weather alert's color, blinking until the alert has been
+                                         seen; with the WX key hidden, it sits above BAND. -->
+                                    <Grid x:Name="WxHost">
+                                        <Button x:Name="WxKey" Style="{StaticResource KeyButton}" Click="Wx_Click"
+                                                AutomationProperties.Name="Weather band">
+                                            <StackPanel>
+                                                <TextBlock Text="&#xE753;" Style="{StaticResource KeyGlyph}" />
+                                                <TextBlock Text="WX" Style="{StaticResource KeyCaption}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Grid x:Name="AlertBulb" Width="13" Height="13" VerticalAlignment="Top" HorizontalAlignment="Center"
+                                              IsHitTestVisible="False">
+                                            <Grid.RenderTransform>
+                                                <TranslateTransform Y="-18" />
+                                            </Grid.RenderTransform>
+                                            <!-- Its light on the cabinet around it -->
+                                            <Ellipse x:Name="BulbGlow" Margin="-10" Opacity="0" />
+                                            <!-- Brass bezel and its seat -->
+                                            <Ellipse Fill="{StaticResource BrassCap}">
+                                                <Ellipse.Effect>
+                                                    <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.6" Direction="270" />
+                                                </Ellipse.Effect>
+                                            </Ellipse>
+                                            <Ellipse Margin="1.5" Fill="#2A1408" />
+                                            <!-- The glass dome: dark when off, lit from inside when on -->
+                                            <Ellipse x:Name="BulbGlass" Margin="2" />
+                                            <Ellipse x:Name="BulbLit" Margin="2" Opacity="0" />
+                                            <!-- A highlight on the glass -->
+                                            <Ellipse Margin="3.6,3.2,6.4,6.6">
+                                                <Ellipse.Fill>
+                                                    <RadialGradientBrush>
+                                                        <GradientStop Color="#C8FFFFFF" Offset="0" />
+                                                        <GradientStop Color="#00FFFFFF" Offset="1" />
+                                                    </RadialGradientBrush>
+                                                </Ellipse.Fill>
+                                            </Ellipse>
+                                        </Grid>
                                     </Grid>
-                                    <Ellipse Width="26" Height="26" Fill="{StaticResource BrassCap}" IsHitTestVisible="False" />
-                                    <Ellipse Margin="9" IsHitTestVisible="False">
-                                        <Ellipse.Fill>
-                                            <RadialGradientBrush GradientOrigin="0.3,0.25" Center="0.3,0.25" RadiusX="0.6" RadiusY="0.6">
-                                                <GradientStop Color="#40FFFFFF" Offset="0" />
-                                                <GradientStop Color="#00FFFFFF" Offset="1" />
-                                            </RadialGradientBrush>
-                                        </Ellipse.Fill>
-                                    </Ellipse>
-                                </Grid>
-                                <TextBlock x:Name="TuningLabel" Text="TUNING" FontSize="8" FontWeight="Bold" Foreground="#F0DCB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
-                            </StackPanel>
+                                    <Grid x:Name="BandHost">
+                                        <Button x:Name="BandKey" Style="{StaticResource KeyButton}" Click="Band_Click" AutomationProperties.Name="Band" ToolTip="Band: switch between your saved stations, the top rated ones and your lists">
+                                            <StackPanel>
+                                                <TextBlock Text="&#xE8FD;" Style="{StaticResource KeyGlyph}" />
+                                                <TextBlock Text="BAND" Style="{StaticResource KeyCaption}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                    <Button Style="{StaticResource KeyButton}" Click="Prev_Click" ToolTip="Previous station" AutomationProperties.Name="Previous station">
+                                        <StackPanel>
+                                            <TextBlock Text="&#xE892;" Style="{StaticResource KeyGlyph}" />
+                                            <TextBlock Text="BACK" Style="{StaticResource KeyCaption}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="PowerKey" Style="{StaticResource KeyButton}" Click="Power_Click" ToolTip="Power — play / stop" AutomationProperties.Name="Power">
+                                        <StackPanel>
+                                            <!-- Drawn, so it stays smooth at any size -->
+                                            <Path Data="{StaticResource PowerSymbol}" Width="11" Height="12" Margin="0,1,0,1" Stretch="Uniform"
+                                                  HorizontalAlignment="Center"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                            <TextBlock Text="POWER" Style="{StaticResource KeyCaption}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource KeyButton}" Click="Next_Click" ToolTip="Next station" AutomationProperties.Name="Next station">
+                                        <StackPanel>
+                                            <TextBlock Text="&#xE893;" Style="{StaticResource KeyGlyph}" />
+                                            <TextBlock Text="NEXT" Style="{StaticResource KeyCaption}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource KeyButton}" Click="Save_Click" ContextMenuOpening="Save_RightClick" ToolTip="{Binding IsSaved, Converter={StaticResource SaveStationTip}}" AutomationProperties.Name="{Binding IsSaved, Converter={StaticResource SaveStationName}}">
+                                        <StackPanel>
+                                            <controls:FavoriteIcon Width="16" Height="16" Margin="0,-2" HorizontalAlignment="Center" IsAdded="{Binding IsSaved, Mode=OneWay}" />
+                                            <TextBlock Text="SAVE" Style="{StaticResource KeyCaption}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <!-- LIKE, with the MENU key above it at the right end of the keys, level with the alert bulb at the
+                                         left end: keeping the radio on top, the units on it, the library and hiding it -->
+                                    <Grid x:Name="LikeHost">
+                                        <Button x:Name="LikeKey" Style="{StaticResource KeyButton}" Click="Like_Click" ContextMenuOpening="Like_RightClick" ToolTip="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}}" AutomationProperties.Name="{Binding Liked.CurrentOnList, Converter={StaticResource SongListTip}, ConverterParameter=Name}">
+                                            <StackPanel>
+                                                <controls:FavoriteIcon Width="16" Height="16" Margin="0,-2" HorizontalAlignment="Center" IsSong="True" IsAdded="{Binding Liked.IsCurrentLiked, Mode=OneWay}" />
+                                                <TextBlock Text="LIKE" Style="{StaticResource KeyCaption}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="MenuButton" Style="{StaticResource MenuKey}" Click="MenuButton_Click"
+                                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="-24,0,0,0"
+                                                AutomationProperties.Name="Radio menu"
+                                                ToolTip="Menu: keep the radio on top, show the VU meters, analyzer, equalizer or map, open the library, or hide the radio">
+                                            <Button.RenderTransform>
+                                                <TranslateTransform Y="-19.5" />
+                                            </Button.RenderTransform>
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- Preset buttons 1 to 6, under the piano keys and level with the knobs' names. Hold one to put
+                                     the station playing on it, or right-click it to choose one of your saved stations. -->
+                                <StackPanel x:Name="PresetRow" Grid.Column="1" HorizontalAlignment="Center"
+                                            VerticalAlignment="Bottom" Margin="0,0,0,4">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[0]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[1]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[2]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[3]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[4]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[5]}" Click="Preset_Click" />
+                                    </StackPanel>
+                                    <!-- The second row, 7 to 12, when it's on -->
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0"
+                                                Visibility="{Binding SecondPresetRow, Converter={StaticResource BoolToVis}}">
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[6]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[7]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[8]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[9]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[10]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource PresetKey}" DataContext="{Binding Presets[11]}" Click="Preset_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- Tuning knob -->
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <Grid x:Name="TuningKnob" Width="72" Height="72" Background="Transparent" Cursor="Hand"
+                                          MouseWheel="Knob_MouseWheel" MouseLeftButtonDown="Knob_MouseLeftButtonDown"
+                                          MouseMove="Knob_MouseMove" MouseLeftButtonUp="Knob_MouseLeftButtonUp"
+                                          ToolTip="Tuning — drag around or scroll to change station">
+                                        <Ellipse Fill="#1A0D05">
+                                            <Ellipse.Effect>
+                                                <DropShadowEffect ShadowDepth="3" BlurRadius="6" Opacity="0.6" Direction="270" />
+                                            </Ellipse.Effect>
+                                        </Ellipse>
+                                        <Grid Margin="4" RenderTransformOrigin="0.5,0.5">
+                                            <Grid.RenderTransform>
+                                                <RotateTransform Angle="{Binding TuningAngle}" />
+                                            </Grid.RenderTransform>
+                                            <Ellipse Fill="{StaticResource Bakelite}" />
+                                            <Ellipse Margin="1" Stroke="#38FFFFFF" StrokeThickness="4" StrokeDashArray="0.4 1.1" />
+                                            <Rectangle Width="4" Height="15" RadiusX="2" RadiusY="2" Fill="#F4E6C4" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                        </Grid>
+                                        <Ellipse Width="26" Height="26" Fill="{StaticResource BrassCap}" IsHitTestVisible="False" />
+                                        <Ellipse Margin="9" IsHitTestVisible="False">
+                                            <Ellipse.Fill>
+                                                <RadialGradientBrush GradientOrigin="0.3,0.25" Center="0.3,0.25" RadiusX="0.6" RadiusY="0.6">
+                                                    <GradientStop Color="#40FFFFFF" Offset="0" />
+                                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                                </RadialGradientBrush>
+                                            </Ellipse.Fill>
+                                        </Ellipse>
+                                    </Grid>
+                                    <TextBlock x:Name="TuningLabel" Text="TUNING" FontSize="8" FontWeight="Bold" Foreground="#F0DCB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Grid>
                         </Grid>
                     </Grid>
-                </Grid>
 
+                </Grid>
+            </Border>
             </Grid>
-        </Border>
-        </Grid>
+        </controls:UnclippedGrid>
+
+        <!-- The back of the radio, shown when it's turned around -->
+        <controls:RadioBack x:Name="Back" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top"
+                            AutomationProperties.Name="Back of the radio" />
+
+        <!-- Darkens the pieces as they turn edge-on: their outlines (PrepareBack) -->
+        <Path x:Name="TurnShade" Fill="Black" Opacity="0" IsHitTestVisible="False" />
     </controls:UnclippedGrid>
 </Window>

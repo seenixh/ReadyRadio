@@ -83,35 +83,15 @@ public static class MapActions
 
     public static void AddToLibrary(MapStation station)
     {
-        var library = App.Instance.Library;
         if (station.InLibrary) return;
-        library.AddStations(new[] { station.ToStation() });
-        station.Saved = library.FindExisting(station.DirectoryId, station.StreamUrl);
-        PointPlayerAtLibrary();
+        station.Saved = App.Instance.SaveStation(station.ToStation());
     }
 
-    public static void ToggleFavorite(MapStation station)
+    /// <summary>Gives a station on the map its stars, saving it first if it isn't saved.</summary>
+    private static void Rate(MapStation station, double stars)
     {
-        if (station.Saved is { } saved)
-        {
-            saved.IsFavorite = !saved.IsFavorite;
-            return;
-        }
-        saved = App.Instance.Library.AddOrGet(station.ToStation());
-        saved.IsFavorite = true;
-        station.Saved = saved;
-        PointPlayerAtLibrary();
-    }
-
-    /// <summary>If the station playing was just saved, play the library's copy so favorites and history stick.</summary>
-    private static void PointPlayerAtLibrary()
-    {
-        var app = App.Instance;
-        if (app.Player.CurrentStation is { } current && !app.Library.IsInLibrary(current))
-        {
-            var saved = app.Library.FindExisting(current.RadioBrowserId, current.StreamUrl);
-            if (saved != null) app.Player.ReplaceCurrentStation(saved);
-        }
+        if (stars > 0) AddToLibrary(station);
+        if (station.Saved is { } saved) saved.Rating = stars;
     }
 
     /// <summary>Says that every mark is about to be cleared, and clears them all unless that's cancelled.</summary>
@@ -161,9 +141,9 @@ public static class MapActions
         menu.Items.Add(play);
         menu.Items.Add(new Separator());
         menu.Items.Add(station.InLibrary
-            ? new MenuItem { Header = "In your library", IsCheckable = true, IsChecked = true, IsEnabled = false }
-            : Views.WidgetMenu.Command("Add to library", "\uE710", () => AddToLibrary(station)));
-        menu.Items.Add(Views.WidgetMenu.Toggle("Favorite", station.Saved?.IsFavorite == true, () => ToggleFavorite(station)));
+            ? new MenuItem { Header = "Station saved", IsCheckable = true, IsChecked = true, IsEnabled = false }
+            : Views.WidgetMenu.Command("Save station", "\uE74E", () => AddToLibrary(station)));
+        menu.Items.Add(Views.WidgetMenu.RatingMenu(station.Saved?.Rating ?? 0, stars => Rate(station, stars)));
         if (!string.IsNullOrWhiteSpace(station.Homepage))
         {
             menu.Items.Add(new Separator());

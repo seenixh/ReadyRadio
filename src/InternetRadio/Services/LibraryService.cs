@@ -59,10 +59,6 @@ public sealed class LibraryService
     /// <summary>Lists were created, renamed, deleted or their contents changed.</summary>
     public event EventHandler? ListsChanged;
 
-    public event EventHandler<Station>? FavoriteChanged;
-
-    public int FavoriteCount => Stations.Count(s => s.IsFavorite);
-
     // ------------------------------------------------------------------ loading / saving
 
     public void Load()
@@ -90,7 +86,7 @@ public sealed class LibraryService
                 if (string.IsNullOrWhiteSpace(s.StreamUrl) || (s.LastPlayed == null && s.PlayCount == 0)) continue;
                 if (FindExisting(s.RadioBrowserId, s.StreamUrl) != null || played.Any(p => SameStation(p, s))) continue;
                 if (string.IsNullOrWhiteSpace(s.Id) || _byId.ContainsKey(s.Id) || played.Any(p => p.Id == s.Id)) s.Id = Guid.NewGuid().ToString("N");
-                s.IsFavorite = false;
+                s.WasFavorite = false;
                 s.PropertyChanged += OnStationPropertyChanged;
                 played.Add(s);
             }
@@ -110,6 +106,22 @@ public sealed class LibraryService
         {
             _loading = false;
         }
+    }
+
+    /// <summary>
+    /// The favorites of a library from before Ready Radio 1.9.8 get three stars, unless they were rated already. The
+    /// stars are written to disk before the favorites are let go.
+    /// </summary>
+    public void StarFavorites(StationRatingsService ratings)
+    {
+        var favorites = Stations.Where(s => s.WasFavorite).ToList();
+        if (favorites.Count == 0) return;
+        foreach (var s in favorites)
+            if (ratings.Get(s) <= 0) ratings.Set(s, StarScale.Most);
+        if (!ratings.SaveNow()) return; // tried again at the next start
+        foreach (var s in favorites) s.WasFavorite = false;
+        Log.Info($"{favorites.Count:N0} favorites are saved stations with stars now");
+        ScheduleSave();
     }
 
     public void ScheduleSave()
@@ -153,6 +165,10 @@ public sealed class LibraryService
 
     public static string NormalizeUrl(string url) => url.Trim().TrimEnd('/').ToLowerInvariant();
 
+    /// <summary>The station with the most stars (the first by name, of several); null with none rated.</summary>
+    public Station? TopStation => Stations.Where(s => s.Rating > 0)
+        .OrderByDescending(s => s.Rating).ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).FirstOrDefault();
+
     public Station? Get(string? id) => id != null && _byId.TryGetValue(id, out var s) ? s : null;
 
     public bool IsInLibrary(Station? station) => station != null && _byId.TryGetValue(station.Id, out var s) && ReferenceEquals(s, station);
@@ -191,10 +207,8 @@ public sealed class LibraryService
             case nameof(Station.PrimaryGenre):
             case nameof(Station.Quality):
             case nameof(Station.Details):
+            case nameof(Station.Rating): // kept in a file of its own
                 return;
-            case nameof(Station.IsFavorite):
-                if (sender is Station s) FavoriteChanged?.Invoke(this, s);
-                break;
         }
         ScheduleSave();
     }
@@ -226,6 +240,7 @@ public sealed class LibraryService
             forList.Add(s);
         }
 
+        StationRatingsService.Shared?.BringBack(added);
         if (added.Count == 1) Stations.Add(added[0]);
         else if (added.Count > 1) Stations.AddRange(added);
 
@@ -243,7 +258,7 @@ public sealed class LibraryService
 
     /// <summary>
     /// The library's copies of these stations, adding the ones that aren't in it first (they keep their plays): for
-    /// what only a station in the library can have, such as a place in a list, a preset button or a favorite's star.
+    /// what only a saved station can have, such as a place in a list or a preset.
     /// </summary>
     public List<Station> Adopt(IEnumerable<Station> stations)
     {
@@ -264,7 +279,8 @@ public sealed class LibraryService
     public void UpdateStation(Station target, Station edited)
     {
         Unindex(target);
-        target.CopyEditableFrom(edited);
+        if (StationRatingsService.Shared is { } ratings) ratings.KeepWith(target, () => target.CopyEditableFrom(edited));
+        else target.CopyEditableFrom(edited);
         Index(target);
         // Given the address of a station played while it wasn't in the library, it takes over that one's plays
         if (TakePlays(target)) PlaysChanged?.Invoke(this, EventArgs.Empty);
@@ -283,17 +299,14 @@ public sealed class LibraryService
             s.PropertyChanged -= OnStationPropertyChanged;
             s.InLibrary = false;
         }
+        StationRatingsService.Shared?.PutAside(set);
         if (set.Count == 1) Stations.Remove(set.First());
         else Stations.RemoveRange(set);
 
         // The ones played stay in Recently played and Most played, as not in the library
         var played = set.Where(s => !s.IsLocal && (s.LastPlayed != null || s.PlayCount > 0))
                         .OrderByDescending(s => s.LastPlayed ?? DateTime.MinValue).Take(MaxPlayed).ToList();
-        foreach (var s in played)
-        {
-            s.IsFavorite = false;
-            AddPlayed(s);
-        }
+        foreach (var s in played) AddPlayed(s);
         TrimPlayed();
 
         foreach (var list in Lists)
@@ -509,7 +522,6 @@ public sealed class LibraryService
             StationName = station.IsLocal ? "My music" : station.Name,
             Title = title,
             StationUrl = station.IsLocal ? null : station.StreamUrl,
-            SongKey = station.Track is { } track ? Services.SongKey.For(track) : null,
         };
         entry.InLibrary = HasStationOf(entry);
         History.Insert(0, entry);
@@ -535,15 +547,16 @@ public sealed class LibraryService
 
     // ------------------------------------------------------------------ backup
 
-    /// <summary>Merges a backup into the library. Returns (new stations, lists touched).</summary>
     /// <summary>
-    /// Brings a library backup in without removing anything: its stations, favorites and lists, the stations it had
+    /// Brings a library backup in without removing anything: its stations with their stars, its lists, the stations it had
     /// played that aren't in the library, and its song history. Ones already here are left as they are.
     /// </summary>
     public BackupMerge MergeBackup(LibraryData data)
     {
         var originalIds = data.Stations.Select(s => (Station: s, Id: s.Id)).ToList();
-        var favorites = data.Stations.Where(s => s.IsFavorite).ToList();
+        // One from before 1.9.8 has favorites, which are saved stations with three stars now
+        var favorites = data.Stations.Where(s => s.WasFavorite).ToList();
+        foreach (var fav in favorites) fav.WasFavorite = false;
         int added = AddStations(data.Stations);
 
         var idMap = new Dictionary<string, Station>();
@@ -552,11 +565,9 @@ public sealed class LibraryService
             var real = FindExisting(station.RadioBrowserId, station.StreamUrl);
             if (real != null && id != null) idMap[id] = real;
         }
+        StationRatingsService.Shared?.Merge(data.Ratings ?? new List<StationRating>());
         foreach (var fav in favorites)
-        {
-            var real = FindExisting(fav.RadioBrowserId, fav.StreamUrl);
-            if (real != null) real.IsFavorite = true;
-        }
+            if (FindExisting(fav.RadioBrowserId, fav.StreamUrl) is { Rating: 0 } real) real.Rating = StarScale.Most;
 
         int lists = 0;
         foreach (var list in data.Lists)
@@ -578,7 +589,7 @@ public sealed class LibraryService
             string backupId = s.Id;
             if (string.IsNullOrWhiteSpace(s.Id) || _byId.ContainsKey(s.Id) || Played.Any(p => p.Id == s.Id)) s.Id = Guid.NewGuid().ToString("N");
             if (!string.IsNullOrEmpty(backupId)) ids[backupId] = s.Id;
-            s.IsFavorite = false;
+            s.WasFavorite = false;
             AddPlayed(s);
             played++;
         }
@@ -616,7 +627,7 @@ public sealed record BackupMerge(int Stations, int Lists, int Played, int Songs)
         {
             static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
             var parts = new List<string> { Count(Stations, "new station", "new stations"), Count(Lists, "list", "lists") };
-            if (Played > 0) parts.Add(Count(Played, "played station that isn't in your library", "played stations that aren't in your library"));
+            if (Played > 0) parts.Add(Count(Played, "played station that isn't saved", "played stations that aren't saved"));
             if (Songs > 0) parts.Add(Count(Songs, "song of the song history", "songs of the song history"));
             return "Restored " + string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1] + ".";
         }

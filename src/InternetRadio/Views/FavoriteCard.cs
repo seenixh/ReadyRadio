@@ -23,7 +23,7 @@ namespace InternetRadio.Views;
 public sealed record CardLook(Brush Screen, Brush Frame, double FrameWidth, Brush Ink, bool Lit, bool Glass, PanelFinish? Own);
 
 /// <summary>
-/// The card that says a station or a song went on (or came off) the favorites, when its button on the radio is pressed:
+/// The card that says a station was saved, or a song went on the favorite songs (or that it was removed), when its button on the radio is pressed:
 /// a window over the radio that rises and fades away, in 2 seconds. It's as big for the radio at every
 /// size of it, also while it's being resized. It never takes the focus, and clicks go through it to the radio.
 /// </summary>
@@ -140,7 +140,14 @@ public static class FavoriteCard
     private static FrameworkElement Card(FavoriteNote note, CardLook look)
     {
         var ink = note.Added ? look.Ink : look.Lit ? RedOnLit : RedOnDark;
-        string kind = note.IsStation ? "STATION" : "SONG", what = note.Added ? "FAVORITE ADDED" : "FAVORITE REMOVED";
+        string kind = note.IsStation ? "STATION" : "SONG";
+        string what = (note.IsStation, note.Added) switch
+        {
+            (true, true) => "SAVED",
+            (true, false) => "REMOVED",
+            (false, true) => "FAVORITE ADDED",
+            _ => "FAVORITE REMOVED",
+        };
         // The picture is a silhouette, filled with the ink
         var picture = new BitmapImage(new Uri($"pack://application:,,,/Assets/{(note.IsStation ? "favorite-station" : "favorite-song")}.png"));
         double high = note.IsStation ? 60 : 62;
@@ -180,7 +187,7 @@ public static class FavoriteCard
             Margin = new Thickness(Rim), CornerRadius = new CornerRadius(8), Background = look.Frame,
             Padding = new Thickness(look.FrameWidth), Child = screen,
         });
-        AutomationProperties.SetName(card, $"{(note.IsStation ? "Station" : "Song")} favorite {(note.Added ? "added" : "removed")}: {note.Name}");
+        AutomationProperties.SetName(card, note.IsStation ? $"Station {(note.Added ? "saved" : "removed")}: {note.Name}" : $"Song favorite {(note.Added ? "added" : "removed")}: {note.Name}");
         AutomationProperties.SetLiveSetting(card, AutomationLiveSetting.Polite);
         return card;
     }

@@ -51,13 +51,14 @@ public partial class RadioWidget : Window, IRadioWidget
     {
         InitializeComponent();
         // The grips sit on each piece's left edge: the cabinet's rim, or the plate's border around a unit
-        _mover = new PieceMover(this, Root, 4, ApplyLayoutSettings, null, (WidgetUnits.MapKey, MapHost), (WidgetUnits.MetersKey, MeterHost),
+        _mover = new PieceMover(this, Body, 4, ApplyLayoutSettings, null, (WidgetUnits.MapKey, MapHost), (WidgetUnits.MetersKey, MeterHost),
             (WidgetUnits.SpectrumKey, SpectrumHost), (WidgetUnits.EqualizerKey, EqualizerHost), (WidgetUnits.LyricsKey, LyricsHost),
             (WidgetUnits.RadioKey, RadioPart));
         _vm = vm;
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
         RadioChrome.Attach(this, TitleBar, Scale, TitleStrip);
+        _batteries = new BatteryTrick(this, vm, _backlight, Body, Back, Turn, TurnShade, PrepareBack);
         DataContext = vm;
 
         Dial.ToolTip = _dialTip;
@@ -611,7 +612,8 @@ public partial class RadioWidget : Window, IRadioWidget
         return lively || Math.Abs(target - _eyeOpen) > 0.002 || Math.Abs(glowTarget - _eyeGlow) > 0.002;
     }
 
-    private void MarqueeHost_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateMarquee();
+    /// <summary>The room for the song line changed, or the line itself: a radio opened while a song plays gets its text last.</summary>
+    private void Marquee_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateMarquee();
 
     /// <summary>
     /// The song line on the dial: centered under the station when it fits, otherwise scrolling back and forth.
@@ -650,6 +652,11 @@ public partial class RadioWidget : Window, IRadioWidget
     private void Cabinet_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
+        if (sender == Cabinet && Knock(e))
+        {
+            e.Handled = true;
+            return;
+        }
         try { DragMove(); } catch (InvalidOperationException) { }
     }
 
@@ -730,6 +737,7 @@ public partial class RadioWidget : Window, IRadioWidget
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if (_batteries.TakesKey(e)) return;
         switch (e.Key)
         {
             case Key.Space: _vm.Power(); break;
@@ -739,7 +747,7 @@ public partial class RadioWidget : Window, IRadioWidget
             case Key.Down: _vm.ChangeVolume(-5); break;
             case Key.B: _vm.NextBand(); break;
             case Key.X: _vm.ToggleWeather(); break;
-            case Key.F: _vm.ToggleFavorite(); break;
+            case Key.F: _vm.ToggleSaved(); break;
             case Key.H: _vm.ToggleLike(); break;
             case Key.M: WidgetMenu.ToggleMeters(); break;
             case Key.S: WidgetMenu.ToggleSpectrum(); break;
@@ -765,14 +773,14 @@ public partial class RadioWidget : Window, IRadioWidget
     private void Prev_Click(object sender, RoutedEventArgs e) => _vm.Step(-1);
     private void Next_Click(object sender, RoutedEventArgs e) => _vm.Step(1);
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
-    private void Fav_Click(object sender, RoutedEventArgs e) => _vm.AddFavorite();
+    private void Save_Click(object sender, RoutedEventArgs e) => _vm.SaveStation();
     private void Like_Click(object sender, RoutedEventArgs e) => _vm.AddLike();
 
-    // A click only adds; a right-click on either takes it off the list (and doesn't open the radio's menu)
-    private void Fav_RightClick(object sender, ContextMenuEventArgs e)
+    // A click only saves or adds; a right-click on either removes it (and doesn't open the radio's menu)
+    private void Save_RightClick(object sender, ContextMenuEventArgs e)
     {
         e.Handled = true;
-        _vm.RemoveFavorite();
+        _vm.RemoveSaved();
     }
 
     private void Like_RightClick(object sender, ContextMenuEventArgs e)
@@ -797,6 +805,44 @@ public partial class RadioWidget : Window, IRadioWidget
         var menu = new ContextMenu { PlacementTarget = MenuButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         WidgetMenu.PopulateCorner(menu, ApplyLayoutSettings);
         menu.IsOpen = true;
+    }
+
+    // ------------------------------------------------------------------ easter egg: new batteries
+
+    private readonly BatteryTrick _batteries;
+
+    /// <summary>A click on the cabinet's bare wood beside the speaker or the dial, for the easter egg.</summary>
+    private bool Knock(MouseButtonEventArgs e)
+    {
+        double x = e.GetPosition(Cabinet).X, wood = Cabinet.BorderThickness.Left + CabinetFace.Margin.Left;
+        return _batteries.Knock(left: x < wood, right: x > Cabinet.ActualWidth - wood);
+    }
+
+    /// <summary>
+    /// Gives the back the pieces the radio is made of now, where they stand. The title bar is part of the piece under
+    /// it, and the cabinet's back goes inside its wood, clear of the LED strip along its edge.
+    /// </summary>
+    private void PrepareBack()
+    {
+        Rect Bounds(FrameworkElement element) => element.TransformToAncestor(Body).TransformBounds(new Rect(element.RenderSize));
+        var pieces = new List<BackPiece>();
+        foreach (var (host, unit, kind) in new (FrameworkElement, FrameworkElement, BackUnit)[]
+                 {
+                     (MapHost, WorldMapDeck, BackUnit.Map), (MeterHost, MeterUnit, BackUnit.Meters), (SpectrumHost, Spectrum, BackUnit.Spectrum),
+                     (EqualizerHost, Equalizer, BackUnit.Equalizer), (LyricsHost, LyricsUnit, BackUnit.Lyrics),
+                 })
+        {
+            if (host.Visibility == Visibility.Visible && host.ActualHeight >= 1) pieces.Add(new BackPiece(kind, Bounds(unit), Bounds(host), PieceRound));
+        }
+        var cabinet = Bounds(Cabinet);
+        pieces.Add(new BackPiece(BackUnit.Radio, Rect.Inflate(cabinet, -17, -17), cabinet, CabinetRound));
+        pieces = pieces.OrderBy(p => p.Outline.Y).ToList();
+        if (TitlePlate.Visibility == Visibility.Visible) pieces[0] = pieces[0] with { Outline = Rect.Union(pieces[0].Outline, Bounds(TitleBar)) };
+
+        Back.Show(pieces, new Size(Body.ActualWidth, Body.ActualHeight), App.Instance.Settings.Current.VuMeterTheme);
+        var outlines = new GeometryGroup();
+        foreach (var piece in pieces) outlines.Children.Add(new RectangleGeometry(piece.Outline, piece.Radius, piece.Radius));
+        TurnShade.Data = outlines;
     }
 
     // ------------------------------------------------------------------ right-click menu

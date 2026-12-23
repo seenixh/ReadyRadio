@@ -31,7 +31,6 @@ public sealed class LocalStationsPageViewModel : ObservableObject
         PlayAllCommand = RelayCommand.From(() => Play(Items.FirstOrDefault()), () => Items.Count > 0);
         AddCommand = new RelayCommand(p => Add(p as LocalStation ?? Selected));
         AddAllCommand = RelayCommand.From(AddAll, () => Items.Any(i => !i.InLibrary));
-        FavoriteCommand = new RelayCommand(p => Favorite(p as LocalStation ?? Selected));
         CopyUrlCommand = new RelayCommand(p =>
         {
             if ((p as LocalStation ?? Selected) is { } s) try { Clipboard.SetText(s.Station.StreamUrl); } catch { }
@@ -53,7 +52,6 @@ public sealed class LocalStationsPageViewModel : ObservableObject
     public ICommand PlayAllCommand { get; }
     public ICommand AddCommand { get; }
     public ICommand AddAllCommand { get; }
-    public ICommand FavoriteCommand { get; }
     public ICommand CopyUrlCommand { get; }
     public ICommand OpenHomepageCommand { get; }
 
@@ -108,13 +106,6 @@ public sealed class LocalStationsPageViewModel : ObservableObject
     {
         var missing = Items.Where(i => !i.InLibrary).Select(i => i.Source).ToList();
         if (missing.Count > 0) _library.AddStations(missing);
-    }
-
-    private void Favorite(LocalStation? item)
-    {
-        if (item == null) return;
-        var saved = _library.AddOrGet(item.Source);
-        saved.IsFavorite = true;
     }
 
     // ------------------------------------------------------------------ sync with the service

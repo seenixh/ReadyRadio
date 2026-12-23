@@ -20,8 +20,6 @@ public sealed class StationList : ObservableObject
 /// <summary>A song title seen in a stream's metadata.</summary>
 public sealed class TrackHistoryEntry : ObservableObject
 {
-    private string? _ratingKey;
-    private bool _keyKnown;
     private bool _inLibrary;
 
     /// <summary>What a song from My music is kept under as a station ("music:…"), so its entries are known as songs.</summary>
@@ -35,9 +33,6 @@ public sealed class TrackHistoryEntry : ObservableObject
     /// <summary>The station's stream, so it's still known once added to the library or forgotten by Recently played. None for My music.</summary>
     public string? StationUrl { get; set; }
 
-    /// <summary>A song from My music: what its rating is kept under there (the history works it out from the title otherwise).</summary>
-    public string? SongKey { get; set; }
-
     /// <summary>The song played on a station in the library, or came from My music. Kept up to date by the library.</summary>
     [JsonIgnore] public bool InLibrary { get => _inLibrary; set => Set(ref _inLibrary, value); }
 
@@ -47,35 +42,6 @@ public sealed class TrackHistoryEntry : ObservableObject
 
     /// <summary>The time format changed: the time is shown again.</summary>
     public void RefreshTime() => OnPropertyChanged(nameof(TimeText));
-
-    /// <summary>What the song's rating is kept under (the same as when it played).</summary>
-    [JsonIgnore]
-    public string? RatingKey
-    {
-        get
-        {
-            if (!_keyKnown)
-            {
-                _ratingKey = SongKey ?? Services.SongKey.ForLine(Title, StationName);
-                _keyKnown = true;
-            }
-            return _ratingKey;
-        }
-    }
-
-    /// <summary>The user's rating, 0 (none) to 5 stars in quarter steps.</summary>
-    [JsonIgnore]
-    public double Rating
-    {
-        get => Services.SongRatingsService.Shared?.Get(RatingKey) ?? 0;
-        set
-        {
-            var parsed = Services.AlbumArtService.Parse(Title, StationName);
-            Services.SongRatingsService.Shared?.Set(RatingKey, value, parsed?.Artist, parsed?.Title ?? Title);
-        }
-    }
-
-    public void RaiseRating() => OnPropertyChanged(nameof(Rating));
 }
 
 public sealed class LibraryData
@@ -87,6 +53,9 @@ public sealed class LibraryData
 
     /// <summary>Stations played that aren't in the library, for Recently played and Most played.</summary>
     public List<Station> Played { get; set; } = new();
+
+    /// <summary>The stations' stars, in a backup; the app keeps them in a file of their own.</summary>
+    public List<Services.StationRating>? Ratings { get; set; }
 }
 
 /// <summary>A column a page's list is sorted by, and which way.</summary>
@@ -172,25 +141,6 @@ public sealed class LikedSong : ObservableObject
     [JsonIgnore] public string ArtistText => Artist ?? "";
     [JsonIgnore] public string AlbumText => string.IsNullOrEmpty(Album) ? "" : string.IsNullOrEmpty(Year) ? Album : $"{Album} ({Year})";
 
-    /// <summary>
-    /// What the song's rating is kept under: the same key the song had while it played (a station's line, or the
-    /// artist and title of a song from My music).
-    /// </summary>
-    [JsonIgnore]
-    public string? RatingKey => StationName == "My music"
-        ? Services.SongKey.For(Artist, Title, Line)
-        : Services.SongKey.ForLine(Line, StationName);
-
-    /// <summary>The user's rating, 0 (none) to 5 stars in quarter steps.</summary>
-    [JsonIgnore]
-    public double Rating
-    {
-        get => Services.SongRatingsService.Shared?.Get(RatingKey) ?? 0;
-        set => Services.SongRatingsService.Shared?.Set(RatingKey, value, Artist, Title ?? Line);
-    }
-
-    public void RaiseRating() => OnPropertyChanged(nameof(Rating));
-
     /// <summary>The cover, small, read into memory so the file can still be deleted.</summary>
     [JsonIgnore]
     public System.Windows.Media.ImageSource? CoverImage
@@ -233,20 +183,32 @@ public sealed class AppSettings
     public string? LastStationId { get; set; }
 
     /// <summary>
-    /// The stations on the radio's preset buttons (1 to 12), by station id, in button order (null for an empty one).
+    /// The stations on the radio's presets (1 to 50), by station id, in order (null for an empty one). The vintage radio's
+    /// buttons are the first 6 or 12 of them, and the modern radio's LCD shows as many as <see cref="LcdPresets"/>.
     /// </summary>
     public List<string?> StationPresets { get; set; } = new();
 
-    /// <summary>The radio shows a second row of preset buttons, 7 to 12, under the first.</summary>
+    /// <summary>The vintage radio shows a second row of preset buttons, 7 to 12, under the first.</summary>
     public bool SecondPresetRow { get; set; }
+
+    /// <summary>How many presets the modern radio's LCD shows: 10, 20, 30, 40 or 50.</summary>
+    public int LcdPresets { get; set; } = Services.PresetRules.LcdDefault;
 
     /// <summary>
     /// The countries (two-letter codes) the radio's random key picks stations from. Empty, it picks from every station.
     /// </summary>
     public List<string> RandomCountries { get; set; } = new();
 
-    /// <summary>The random key picks from every station in the world (the world map's), not just your own.</summary>
+    /// <summary>The random key picks from every station in the world (the world map's), not just your saved ones.</summary>
     public bool RandomFromWorld { get; set; }
+
+    /// <summary>Picking from your saved stations, the fewest stars it picks: 1, 2 or 3; 0 for any station.</summary>
+    public int RandomStars { get; set; }
+
+    /// <summary>The random key picked from your favorites, before they were saved stations with stars. Only read.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RandomFromFavorites { get; set; }
+
     public bool ResumeOnStartup { get; set; }
 
     /// <summary>Song history keeps the songs played from My music too. Off, they're left out (and the ones there are hidden).</summary>
@@ -415,8 +377,11 @@ public sealed class AppSettings
     public WeatherReturn? WeatherReturn { get; set; }
     public bool TuningStatic { get; set; } = true;
 
-    /// <summary>"Modern" (album art screen) or "Vintage" (wooden table radio).</summary>
+    /// <summary>"Modern" (album art screen, and the presets on an LCD) or "Vintage" (wooden table radio).</summary>
     public string WidgetStyle { get; set; } = "Modern";
+
+    /// <summary>The LCD's color: "Blue", "Text" (the radio's text color) or "Album" (the album art's).</summary>
+    public string LcdColor { get; set; } = "Blue";
 
     /// <summary>
     /// What the modern radio's screen shows: "Art", "Visualizer", "VisualizerPanel" (the album art, with the visualizer

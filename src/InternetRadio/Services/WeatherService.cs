@@ -27,7 +27,7 @@ public sealed class WeatherStation : ObservableObject
     /// <summary>The copy kept in the weather cache.</summary>
     public Station Source { get; }
 
-    /// <summary>What to play: the library's copy when the station is saved there, so favorites and history line up.</summary>
+    /// <summary>What to play: the saved copy when the station is saved, so its plays and stars line up.</summary>
     public Station Station
     {
         get => _station;

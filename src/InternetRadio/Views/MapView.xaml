@@ -91,9 +91,9 @@
         <!-- Which stations, and a search -->
         <DockPanel Grid.Row="1" Margin="0,12,0,6">
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                <RadioButton Style="{StaticResource ChipToggle}" Tag="&#xE8F1;" Content="Your stations" GroupName="MapSource"
+                <RadioButton Style="{StaticResource ChipToggle}" Tag="&#xE8F1;" Content="Saved stations" GroupName="MapSource"
                              IsChecked="{Binding ShowsLibrary}" Margin="0,0,6,0"
-                             ToolTip="Show the stations in your library" />
+                             ToolTip="Show your saved stations" />
                 <RadioButton Style="{StaticResource ChipToggle}" Tag="&#xE774;" Content="Every station" GroupName="MapSource"
                              IsChecked="{Binding ShowsDirectory}" Margin="0,0,6,0"
                              ToolTip="Show every station in the Radio Browser directory that has a location (downloaded once, then kept for a week)" />
@@ -192,10 +192,10 @@
                             </Grid.Resources>
 
                             <Ellipse Width="10" Height="10" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
-                            <TextBlock Text="Your stations, where they are" />
+                            <TextBlock Text="Your saved stations, where they are" />
 
                             <Ellipse Grid.Row="1" Width="10" Height="10" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="2" />
-                            <TextBlock Grid.Row="1" Text="Your stations the directory has no place for, in the middle of their country" />
+                            <TextBlock Grid.Row="1" Text="Saved stations the directory has no place for, in the middle of their country" />
 
                             <Ellipse Grid.Row="2" Width="10" Height="10" Fill="#2BB3A4" />
                             <TextBlock Grid.Row="2" Text="Other stations from the directory (with Every station)" />

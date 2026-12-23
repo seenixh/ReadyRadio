@@ -120,7 +120,7 @@ public sealed class MapPageViewModel : ObservableObject
         set => _marks.Hidden = value;
     }
 
-    /// <summary>"12 clicked · 98 not clicked yet · 110 of your stations on the map" (the whole map, whatever a search shows).</summary>
+    /// <summary>"12 clicked · 98 not clicked yet · 110 of your saved stations on the map" (the whole map, whatever a search shows).</summary>
     public string MarkCounts
     {
         get => _markCounts;
@@ -261,7 +261,7 @@ public sealed class MapPageViewModel : ObservableObject
             parts.Add(_problem ?? "Getting the station list…");
         else
         {
-            string what = ShowsDirectory ? "stations" : "of your stations";
+            string what = ShowsDirectory ? "stations" : "of your saved stations";
             bool searched = _filter.Trim().Length > 0;
             parts.Add((searched || _languages.IsOn ? $"{shown:N0} of {total:N0} {what}" : $"{total:N0} {what}") +
                       (searched ? $" match \"{_filter.Trim()}\"" : ""));

@@ -68,7 +68,6 @@
         </Grid>
 
         <DockPanel Grid.Row="2" Margin="0,18,0,0" LastChildFill="False">
-            <CheckBox Content="Favorite" IsChecked="{Binding IsFavorite}" VerticalAlignment="Center" DockPanel.Dock="Left" />
             <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" MinWidth="96" />
             <Button DockPanel.Dock="Right" Content="Save" IsDefault="True" MinWidth="96" Margin="0,0,8,0"
                     Style="{StaticResource AccentButton}" Click="Save_Click" />

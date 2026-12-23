@@ -47,7 +47,6 @@ public sealed class WeatherPageViewModel : ObservableObject
         PlayCommand = new RelayCommand(p => Play(p as WeatherStation ?? Selected));
         PlayAllCommand = RelayCommand.From(() => Play(Items.FirstOrDefault()), () => Items.Count > 0);
         AddCommand = new RelayCommand(p => Add(p as WeatherStation ?? Selected));
-        FavoriteCommand = new RelayCommand(p => Favorite(p as WeatherStation ?? Selected));
         CopyUrlCommand = new RelayCommand(p =>
         {
             if ((p as WeatherStation ?? Selected) is { } w) try { Clipboard.SetText(w.Station.StreamUrl); } catch { }
@@ -79,7 +78,6 @@ public sealed class WeatherPageViewModel : ObservableObject
     public ICommand PlayCommand { get; }
     public ICommand PlayAllCommand { get; }
     public ICommand AddCommand { get; }
-    public ICommand FavoriteCommand { get; }
     public ICommand CopyUrlCommand { get; }
     public ICommand OpenHomepageCommand { get; }
 
@@ -230,13 +228,6 @@ public sealed class WeatherPageViewModel : ObservableObject
     {
         if (item == null || item.InLibrary) return;
         _library.AddStations(new[] { item.Source });
-    }
-
-    private void Favorite(WeatherStation? item)
-    {
-        if (item == null) return;
-        var saved = _library.AddOrGet(item.Source);
-        saved.IsFavorite = true;
     }
 
     private async Task UseLocationAsync()
