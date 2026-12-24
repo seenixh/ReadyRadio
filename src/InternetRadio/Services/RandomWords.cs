@@ -5,18 +5,18 @@ public static class RandomWords
 {
     /// <summary>
     /// "Worldwide stations", "Worldwide stations in Spanish", "Canada and France", "Canada (Spanish)", "Worldwide stations,
-    /// match filter on" or "Saved stations (2 stars and up) in Canada".
+    /// title filter on" or "Saved stations (2 stars and up) in Canada".
     /// </summary>
     /// <param name="world">It picks from every station in the world, not from the saved ones.</param>
     /// <param name="stars">Picking from the saved ones, the fewest stars they need; 0 for any.</param>
     /// <param name="countries">The names of the countries ticked for it; none for every country.</param>
     /// <param name="languages">Picking from the world, the languages it's limited to; none for any language.</param>
-    /// <param name="matching">Picking from the world, the map's station match filter leaves some out.</param>
+    /// <param name="matching">Picking from the world, the map's station title filter leaves some out.</param>
     /// <param name="listed">Picking from the world, the stations that name no language are left out.</param>
     public static string From(bool world, int stars, IEnumerable<string> countries, IReadOnlyCollection<string> languages, bool matching = false,
         bool listed = false)
     {
-        if (world && matching) return From(world, stars, countries, languages, listed: listed) + ", match filter on";
+        if (world && matching) return From(world, stars, countries, languages, listed: listed) + ", title filter on";
         string places = Some(Sorted(countries));
         if (!world)
             return $"Saved stations ({(stars == 0 ? "any" : StarScale.AtLeast(stars))})" + (places.Length == 0 ? "" : $" in {places}");

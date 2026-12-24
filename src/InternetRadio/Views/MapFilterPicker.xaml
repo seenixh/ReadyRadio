@@ -16,6 +16,28 @@
         <SolidColorBrush x:Key="PickHover" Color="#1FFFFFFF" />
         <SolidColorBrush x:Key="PickPressed" Color="#2EFFFFFF" />
 
+        <!-- A word to click: accent text, underlined under the mouse -->
+        <Style x:Key="Link" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent">
+                            <TextBlock x:Name="Text" Text="{TemplateBinding Content}" FontSize="12.5" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Text" Property="TextDecorations" Value="Underline" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <ToolTip x:Key="MatchTip">
             <TextBlock MaxWidth="320" TextWrapping="Wrap"
                        Text="Stations whose title contains any of these entries are left out. Separate entries with commas, for example: power,hitz,news,102,95.6. Put quotes around an entry to match only the whole word." />
@@ -136,8 +158,26 @@
             <TextBlock FontSize="12.5" Foreground="{DynamicResource PickSoft}" TextWrapping="Wrap" Margin="0,0,8,8"
                        Text="These apply to the radio's map and the World map page." />
 
+            <!-- Every station: ticked while no filter is on, and turns them all off -->
+            <Button Style="{StaticResource Row}" Click="Every_Click" Margin="-6,0,6,0" AutomationProperties.Name="Include every station">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="22" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Box}">
+                        <TextBlock x:Name="EveryCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <DockPanel Grid.Column="1">
+                        <TextBlock x:Name="EveryDetail" DockPanel.Dock="Right" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBlock x:Name="EveryName" Text="Include every station" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
+                    </DockPanel>
+                </Grid>
+            </Button>
             <!-- Without the stations whose name has one of the entries, in any language -->
-            <Button x:Name="MatchRow" Style="{StaticResource Row}" Click="Match_Click" Margin="-6,0,6,0" AutomationProperties.Name="Station match filter"
+            <Button x:Name="MatchRow" Style="{StaticResource Row}" Click="Match_Click" Margin="-6,0,6,0" AutomationProperties.Name="Station title exclude filter"
                     ToolTip="{StaticResource MatchTip}">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -151,7 +191,7 @@
                     <DockPanel Grid.Column="1">
                         <TextBlock x:Name="MatchDetail" DockPanel.Dock="Right" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock x:Name="MatchName" Text="Station match filter" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
+                        <TextBlock x:Name="MatchName" Text="Station title exclude filter" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
                     </DockPanel>
                 </Grid>
             </Button>
@@ -164,29 +204,13 @@
             <!-- From here on, the languages -->
             <DockPanel Margin="0,7,6,3">
                 <TextBlock Text="Language filter" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource PickSoft}" Margin="0,0,8,0" />
+                <Button x:Name="ClearLink" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Clear" Click="Clear_Click" Margin="8,0,0,0"
+                        ToolTip="Untick every language" AutomationProperties.Name="Untick every language" />
                 <Border Height="1" Background="{DynamicResource PickEdge}" VerticalAlignment="Center" Margin="0,2,0,0" />
             </DockPanel>
-            <!-- Every language: ticked when none is -->
-            <Button Style="{StaticResource Row}" Click="Every_Click" Margin="-6,0,6,0" AutomationProperties.Name="Include every language">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource Box}">
-                        <TextBlock x:Name="EveryCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
-                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <DockPanel Grid.Column="1">
-                        <TextBlock x:Name="EveryDetail" DockPanel.Dock="Right" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock x:Name="EveryName" Text="Include every language" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
-                    </DockPanel>
-                </Grid>
-            </Button>
-            <!-- The stations that don't say: with every language too, unless they're taken out -->
-            <Button Style="{StaticResource Row}" Click="NotListed_Click" Margin="-6,0,6,0" AutomationProperties.Name="Include languages not listed"
-                    ToolTip="Stations that don't say which language they broadcast in.">
+            <!-- Without the stations that don't say: a language ticked leaves them out by itself, until this is unticked -->
+            <Button Style="{StaticResource Row}" Click="NotListed_Click" Margin="-6,0,6,0" AutomationProperties.Name="Exclude languages not listed"
+                    ToolTip="Leaves out the stations that don't say which language they broadcast in.">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="22" />
@@ -199,7 +223,7 @@
                     <DockPanel Grid.Column="1">
                         <TextBlock x:Name="NotListedDetail" DockPanel.Dock="Right" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock x:Name="NotListedName" Text="Include languages not listed" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
+                        <TextBlock x:Name="NotListedName" Text="Exclude languages not listed" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
                     </DockPanel>
                 </Grid>
             </Button>

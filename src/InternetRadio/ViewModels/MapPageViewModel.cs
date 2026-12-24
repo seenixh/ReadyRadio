@@ -267,8 +267,8 @@ public sealed class MapPageViewModel : ObservableObject
                       (searched ? $" match \"{_filter.Trim()}\"" : ""));
             if (_filters.IsListedOnly) parts.Add("only those with a language listed");
             else if (_filters.HasLanguages)
-                parts.Add(_filters.LanguagesText == MapFiltersService.NotListed ? "only those with no language listed" : $"only {_filters.LanguagesText}");
-            if (_filters.IsMatching) parts.Add($"{_filters.LeftOut(_all).Match:N0} left out by the match filter");
+                parts.Add($"only {_filters.LanguagesText}");
+            if (_filters.IsMatching) parts.Add($"{_filters.LeftOut(_all).Match:N0} left out by the title filter");
             int approximate = _all.Count(s => s.Approximate && s.InLibrary);
             if (approximate > 0) parts.Add($"{approximate:N0} of yours shown on their country (the directory doesn't know where)");
             int unplaced = _library.Stations.Count - _all.Count(s => s.InLibrary);

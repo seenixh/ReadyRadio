@@ -403,11 +403,11 @@ public sealed class AppSettings
     /// name none). Empty: every language.
     /// </summary>
     public List<string>? MapLanguages { get; set; } = new();
-    /// <summary>With every language, the stations that name none are left out all the same.</summary>
+    /// <summary>With no language ticked, the stations that name none are left out all the same.</summary>
     public bool MapUnlistedOut { get; set; }
     /// <summary>The languages leave out stations with a name in another language too, whatever the directory says they speak.</summary>
     public bool MapLanguagesStrict { get; set; }
-    /// <summary>The world maps' station match filter, as typed: "power,hitz,102" (see MatchEntries).</summary>
+    /// <summary>The world maps' station title filter, as typed: "power,hitz,102" (see MatchEntries).</summary>
     public string? MapMatch { get; set; }
     /// <summary>The stations whose name has one of its entries are left out; off, the entries are only kept.</summary>
     public bool MapMatchOn { get; set; }

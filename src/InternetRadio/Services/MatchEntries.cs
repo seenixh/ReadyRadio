@@ -3,7 +3,7 @@ using System.Text;
 namespace InternetRadio.Services;
 
 /// <summary>
-/// The entries of the world map's station match filter, "power,hitz,news,102,95.6", and which stations' names have one of
+/// The entries of the world map's station title filter, "power,hitz,news,102,95.6", and which stations' names have one of
 /// them. An entry can be anywhere in the name, whatever its capitals and accents: "news" is in "NewsTalk 1230". One in
 /// quotes has to be a whole word: "rap" in quotes isn't in "Grand Rapids". Numbers are whole ones: "102" is in "HOT102" and
 /// "102.7 KIIS", but not in "1029".

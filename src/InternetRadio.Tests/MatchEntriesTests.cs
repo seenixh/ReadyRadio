@@ -3,7 +3,7 @@ using Xunit;
 
 namespace InternetRadio.Tests;
 
-/// <summary>Which stations' names the world map's station match filter leaves out.</summary>
+/// <summary>Which stations' names the world map's station title filter leaves out.</summary>
 public class MatchEntriesTests
 {
     private const string Example = "power,hitz,news,102,95.6";
