@@ -409,6 +409,8 @@ public sealed class AppSettings
     public string? MapMatch { get; set; }
     /// <summary>The stations whose name has one of its entries are left out; off, the entries are only kept.</summary>
     public bool MapMatchOn { get; set; }
+    /// <summary>The title filter the other way around: only the stations whose name has one of its entries are shown.</summary>
+    public bool MapMatchReversed { get; set; }
     /// <summary>Clicking a dot on the world map marks it, so you can see which stations you've tried.</summary>
     public bool MapMarkClicked { get; set; } = true;
     /// <summary>How a clicked dot is marked: "Line" (a line through it) or "Color" (another color).</summary>

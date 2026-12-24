@@ -38,9 +38,9 @@
             </Setter>
         </Style>
 
+        <!-- Its text is set in the code: it says what the filter does now, reversed or not -->
         <ToolTip x:Key="MatchTip">
-            <TextBlock MaxWidth="320" TextWrapping="Wrap"
-                       Text="Stations whose title contains any of these entries are left out. Separate entries with commas, for example: power,hitz,news,102,95.6. Put quotes around an entry to match only the whole word." />
+            <TextBlock MaxWidth="320" TextWrapping="Wrap" />
         </ToolTip>
 
         <Style x:Key="CloseKey" TargetType="Button">
@@ -177,7 +177,7 @@
                     </DockPanel>
                 </Grid>
             </Button>
-            <!-- Without the stations whose name has one of the entries, in any language -->
+            <!-- Without the stations whose name has one of the entries, in any language, or only those, reversed (its name follows) -->
             <Button x:Name="MatchRow" Style="{StaticResource Row}" Click="Match_Click" Margin="-6,0,6,0" AutomationProperties.Name="Station title exclude filter"
                     ToolTip="{StaticResource MatchTip}">
                 <Grid>
@@ -196,12 +196,33 @@
                     </DockPanel>
                 </Grid>
             </Button>
-            <Grid Margin="22,1,6,6" ToolTip="{StaticResource MatchTip}">
+            <Grid Margin="22,1,6,2" ToolTip="{StaticResource MatchTip}">
                 <TextBox x:Name="Entries" Style="{StaticResource EntriesBox}" TextChanged="Entries_TextChanged" PreviewKeyDown="Entries_KeyDown"
-                         AutomationProperties.Name="Entries to leave out" />
+                         AutomationProperties.Name="Keywords" />
                 <TextBlock x:Name="EntriesHint" Text="For example: power,hitz,102" FontSize="12.5" Foreground="{DynamicResource PickFaint}" Margin="9,0,0,0"
                            VerticalAlignment="Center" IsHitTestVisible="False" />
             </Grid>
+            <!-- Only with something typed, as there would be nothing to show without -->
+            <Button x:Name="ReverseRow" Style="{StaticResource Row}" Click="Reverse_Click" Margin="16,0,6,2"
+                    ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Reverse">
+                <Button.ToolTip>
+                    <ToolTip>
+                        <TextBlock MaxWidth="320" TextWrapping="Wrap"
+                                   Text="The available station list will consist of only stations that include any of the added keywords." />
+                    </ToolTip>
+                </Button.ToolTip>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="22" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Box}">
+                        <TextBlock x:Name="ReverseCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock x:Name="ReverseName" Grid.Column="1" Text="Reverse" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
+                </Grid>
+            </Button>
             <!-- From here on, the languages -->
             <DockPanel Margin="0,7,6,3">
                 <TextBlock Text="Language filter" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource PickSoft}" Margin="0,0,8,0" />

@@ -58,14 +58,17 @@ public partial class RandomPicker : UserControl
         Refresh();
     }
 
-    /// <summary>The countries whose name has what's typed in the find box (all of them, with nothing typed).</summary>
+    /// <summary>
+    /// The countries whose name has what's typed in the find box (all of them, with nothing typed). The ones ticked are on top;
+    /// one ticked in the list stays where it is until the list is shown anew, so the rows don't move under the mouse.
+    /// </summary>
     private void ShowCountries()
     {
         string find = Find.Text.Trim();
         FindHint.Visibility = find.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var shown = find.Length == 0
-            ? _countries
-            : _countries.Where(c => c.Name.Contains(find, StringComparison.CurrentCultureIgnoreCase) || c.Code.Equals(find, StringComparison.OrdinalIgnoreCase)).ToList();
+        var shown = _countries
+            .Where(c => find.Length == 0 || c.Name.Contains(find, StringComparison.CurrentCultureIgnoreCase) || c.Code.Equals(find, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(c => c.IsChosen).ToList();
         Countries.ItemsSource = shown;
         string? none = _loadingWorld ? "Getting the world's stations…"
             : _countries.Count == 0 ? (_vm.RandomFrom == RandomSource.World
@@ -165,7 +168,11 @@ public partial class RandomPicker : UserControl
 
     private void FiltersLink_Click(object sender, RoutedEventArgs e) => FiltersRequested?.Invoke(this, EventArgs.Empty);
 
-    private void Find_TextChanged(object sender, TextChangedEventArgs e) => ShowCountries();
+    private void Find_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        ShowCountries();
+        Scroller.ScrollToTop();
+    }
 
     private void Country_Click(object sender, RoutedEventArgs e)
     {
@@ -179,6 +186,7 @@ public partial class RandomPicker : UserControl
     {
         foreach (var c in _countries) c.IsChosen = false;
         _vm.RandomFromEveryCountry();
+        ShowCountries();
         Refresh();
     }
 

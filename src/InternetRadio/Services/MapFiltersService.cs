@@ -25,7 +25,8 @@ public sealed class MapLanguage(string name, int count, bool isChosen) : Observa
 /// Which stations the world maps show, the World map page's and the radio's alike. With any languages ticked, they show only
 /// the stations that broadcast in one of them, and the strict filter leaves out the ones with a name in another language as
 /// well. The stations that name no language can be put in with them. The station title filter leaves out the ones whose name
-/// has one of its entries, in any language. With none of these, they show every station. Kept in the settings.
+/// has one of its entries, in any language, or shows only those, reversed. With none of these, they show every station. Kept in
+/// the settings.
 /// </summary>
 public sealed class MapFiltersService(SettingsService settings)
 {
@@ -121,7 +122,10 @@ public sealed class MapFiltersService(SettingsService settings)
     /// <summary>The station title filter has something to look for.</summary>
     public bool HasEntries => Entries.Count > 0;
 
-    /// <summary>The station title filter leaves out the stations whose name has one of its entries. It needs some to be on.</summary>
+    /// <summary>
+    /// The station title filter leaves out the stations whose name has one of its entries, or all others if it's reversed. It
+    /// needs some to be on.
+    /// </summary>
     public bool IsMatching
     {
         get => settings.Current.MapMatchOn && HasEntries;
@@ -131,6 +135,31 @@ public sealed class MapFiltersService(SettingsService settings)
             settings.Current.MapMatchOn = value;
             Save();
         }
+    }
+
+    /// <summary>
+    /// The station title filter shows only the stations whose name has one of its entries, instead of leaving them out.
+    /// Reversing it turns it on. It's kept while the filter is off, or has no entries.
+    /// </summary>
+    public bool IsReversed
+    {
+        get => settings.Current.MapMatchReversed;
+        set
+        {
+            if (value == IsReversed) return;
+            settings.Current.MapMatchReversed = value;
+            if (value && HasEntries) settings.Current.MapMatchOn = true;
+            Save();
+        }
+    }
+
+    /// <summary>Whether the station title filter, as it is now, leaves out a station with this name.</summary>
+    private Func<string?, bool> TitleLeavesOut()
+    {
+        if (!IsMatching) return _ => false;
+        var entries = Entries;
+        bool reversed = IsReversed;
+        return name => entries.Matches(name) != reversed;
     }
 
     /// <summary>New entries go to work at once, whether the filter was on or not; with none left, it's off.</summary>
@@ -158,10 +187,10 @@ public sealed class MapFiltersService(SettingsService settings)
     {
         var chosen = Names;
         bool some = HasLanguages, strict = IsStrict;
-        var left = IsMatching ? Entries : null;
+        var leavesOut = TitleLeavesOut();
         return (spoken, name) =>
             (!some || StationLanguages.Fits(spoken, chosen) && !(strict && NameLanguages.IsOther(name, chosen))) &&
-            left?.Matches(name) != true;
+            !leavesOut(name);
     }
 
     /// <summary>
@@ -183,16 +212,16 @@ public sealed class MapFiltersService(SettingsService settings)
     {
         var chosen = Names;
         bool some = HasLanguages, isStrict = some && IsStrict, unlistedOut = some && !HasUnlisted;
-        var left = IsMatching ? Entries : null;
+        var leavesOut = TitleLeavesOut();
         int strict = 0, match = 0, unlisted = 0, every = 0;
         foreach (var s in stations)
         {
-            bool names = s.Languages.Count > 0, matched = left?.Matches(s.Name) == true;
-            if (!matched) every++;
+            bool names = s.Languages.Count > 0, isLeftOut = leavesOut(s.Name);
+            if (!isLeftOut) every++;
             if (names && some && !StationLanguages.Fits(s.Languages, chosen)) continue;
             bool isOut = !names && unlistedOut; // not one of those the other two leave out
             if (isStrict && NameLanguages.IsOther(s.Name, chosen)) strict += isOut ? 0 : 1;
-            else if (matched) match += isOut ? 0 : 1;
+            else if (isLeftOut) match += isOut ? 0 : 1;
             else if (!names) unlisted++;
         }
         return (strict, match, unlisted, every);
@@ -207,14 +236,14 @@ public sealed class MapFiltersService(SettingsService settings)
         var counts = new Dictionary<string, int>();
         var alone = new Dictionary<string, HashSet<string>>();
         bool strict = IsStrict;
-        var left = IsMatching ? Entries : null;
+        var leavesOut = TitleLeavesOut();
         foreach (var s in stations)
         {
-            bool matched = left?.Matches(s.Name) == true;
+            bool isLeftOut = leavesOut(s.Name);
             foreach (var name in s.Languages)
             {
                 if (strict && !alone.ContainsKey(name)) alone[name] = [name];
-                counts[name] = counts.GetValueOrDefault(name) + (matched || strict && NameLanguages.IsOther(s.Name, alone[name]) ? 0 : 1);
+                counts[name] = counts.GetValueOrDefault(name) + (isLeftOut || strict && NameLanguages.IsOther(s.Name, alone[name]) ? 0 : 1);
             }
         }
         foreach (var name in Chosen)

@@ -14,8 +14,8 @@ namespace InternetRadio.Views;
 /// The window with a world map's filters. It's either "Include every station" or the languages ticked in the list of those its
 /// stations broadcast in; with those come "Include languages not listed", for the stations that don't say, and "Strict filter",
 /// to leave out the stations with a name in another language. A box finds a language among many. "Station title exclude
-/// filter" goes with either, to leave out the stations whose name has one of the entries typed under it. Each choice
-/// takes effect at once, on both maps, and the window stays open for more.
+/// filter" goes with either, to leave out the stations whose name has one of the entries typed under it, or with "Reverse", to
+/// show only those. Each choice takes effect at once, on both maps, and the window stays open for more.
 /// </summary>
 public partial class MapFilterPicker : UserControl
 {
@@ -159,8 +159,17 @@ public partial class MapFilterPicker : UserControl
         bool matching = _service.IsMatching;
         MatchCheck.Visibility = matching ? Visibility.Visible : Visibility.Hidden;
         MatchName.FontWeight = matching ? FontWeights.SemiBold : FontWeights.Normal;
-        MatchDetail.Text = !matching ? "" : byMatch == 0 ? "none left out" : $"{byMatch:N0} left out";
         int shown = _service.Filter(all.ToList()).Count;
+        bool reversed = _service.IsReversed;
+        MatchDetail.Text = !matching ? "" : reversed ? MapLanguage.Stations(shown) : byMatch == 0 ? "none left out" : $"{byMatch:N0} left out";
+        MatchName.Text = reversed ? "Station title include filter" : "Station title exclude filter";
+        AutomationProperties.SetName(MatchRow, MatchName.Text);
+        ((TextBlock)((ToolTip)Resources["MatchTip"]).Content).Text = (reversed ? "Show only certain stations" : "Exclude stations") +
+            " by entering keywords known to be in their station title. Separate the keywords with commas, for example: " +
+            "power,hitz,news,102,95.6. Put quotes around a keyword to match only the whole keyword.";
+        ReverseCheck.Visibility = reversed ? Visibility.Visible : Visibility.Hidden;
+        ReverseName.FontWeight = reversed ? FontWeights.SemiBold : FontWeights.Normal;
+        OpenReverse();
         Reach.Text = _everywhere
             ? !_service.IsOn ? $"All {all.Count:N0} stations in the world" : $"{shown:N0} of the world's {all.Count:N0} stations"
             : !_service.IsOn ? $"The map shows all {all.Count:N0} stations" : $"The map shows {shown:N0} of {all.Count:N0} stations";
@@ -211,8 +220,24 @@ public partial class MapFilterPicker : UserControl
         Recount();
     }
 
+    private void Reverse_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyEntries(); // typed just before it
+        if (!_service.HasEntries) return;
+        _service.IsReversed = !_service.IsReversed;
+        Recount();
+    }
+
+    // As soon as something is typed, before it goes to work
+    private void OpenReverse()
+    {
+        ReverseRow.IsEnabled = new MatchEntries(Entries.Text).Count > 0;
+        ReverseRow.Opacity = ReverseRow.IsEnabled ? 1 : 0.5;
+    }
+
     private void Entries_TextChanged(object sender, TextChangedEventArgs e)
     {
+        OpenReverse();
         EntriesHint.Visibility = Entries.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         _typed.Stop();
         if (Entries.Text != _service.MatchText) _typed.Start();
