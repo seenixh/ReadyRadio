@@ -11,12 +11,11 @@ using InternetRadio.Services;
 namespace InternetRadio.Views;
 
 /// <summary>
-/// The window with a world map's filters: "Include every station", ticked while none is on, to turn them all off; "Station title
-/// exclude filter", to leave out the stations whose name has one of the entries typed under it; and the languages of its
-/// stations, to tick the ones it shows (none ticked, it shows them all), with "Exclude languages not listed" for the stations
-/// that don't say, and "Strict filter" to leave out the stations with a name in another language. A box finds a language
-/// among many. Each choice takes effect at once, on both maps, and the window
-/// stays open for more.
+/// The window with a world map's filters. It's either "Include every station" or the languages ticked in the list of those its
+/// stations broadcast in; with those come "Include languages not listed", for the stations that don't say, and "Strict filter",
+/// to leave out the stations with a name in another language. A box finds a language among many. "Station title exclude
+/// filter" goes with either, to leave out the stations whose name has one of the entries typed under it. Each choice
+/// takes effect at once, on both maps, and the window stays open for more.
 /// </summary>
 public partial class MapFilterPicker : UserControl
 {
@@ -37,7 +36,6 @@ public partial class MapFilterPicker : UserControl
     private List<MapLanguage> _languages = new();
     // The entries go to work once the typing pauses: the start of a word is in many more names than the word
     private readonly DispatcherTimer _typed = new() { Interval = TimeSpan.FromMilliseconds(600) };
-    private MapLanguage _notListed = new(MapFiltersService.NotListed, 0, false);
 
     /// <param name="stations">The stations to filter, before the filters.</param>
     /// <param name="everywhere">They're all the world's, whatever a map shows.</param>
@@ -111,22 +109,23 @@ public partial class MapFilterPicker : UserControl
     /// <summary>The map's stations changed (they arrived, say, or it shows others).</summary>
     public void Reload()
     {
-        (_languages, _notListed) = _service.Choices(_stations());
-        // The ones ticked are on top, to untick them without looking for them
-        _languages = _languages.OrderByDescending(l => l.IsChosen).ToList();
+        _languages = _service.Choices(_stations());
         ShowLanguages();
         Refresh();
     }
 
-    /// <summary>The languages whose name has what's typed in the find box (all of them, with nothing typed).</summary>
+    /// <summary>
+    /// The languages whose name has what's typed in the find box (all of them, with nothing typed). The ones ticked are on top,
+    /// to see them and untick them without looking for them; one ticked in the list stays where it is until the list is shown anew.
+    /// </summary>
     private void ShowLanguages()
     {
         string find = Find.Text.Trim();
         FindHint.Visibility = Find.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         // What's typed can be another name for it, too: "español"
         var named = StationLanguages.Of(find);
-        var shown = find.Length == 0 ? _languages
-            : _languages.Where(l => l.Name.Contains(find, StringComparison.CurrentCultureIgnoreCase) || named.Contains(l.Name)).ToList();
+        var shown = _languages.Where(l => find.Length == 0 || l.Name.Contains(find, StringComparison.CurrentCultureIgnoreCase) || named.Contains(l.Name))
+            .OrderByDescending(l => l.IsChosen).ToList();
         Languages.ItemsSource = shown;
         string? none = _languages.Count == 0 ? "None of the map's stations name their language."
             : shown.Count == 0 ? $"No language here has “{find}” in its name."
@@ -139,35 +138,39 @@ public partial class MapFilterPicker : UserControl
     private void Refresh()
     {
         var all = _stations();
-        var (byUnlisted, byStrict, byMatch) = _service.LeftOut(all);
-        bool every = !_service.IsOn;
+        var (byStrict, byMatch, unlisted, any) = _service.Count(all);
+        bool some = _service.HasLanguages, every = !some;
+        EveryRow.Opacity = every ? 1 : 0.5;
         EveryCheck.Visibility = every ? Visibility.Visible : Visibility.Hidden;
         EveryName.FontWeight = every ? FontWeights.SemiBold : FontWeights.Normal;
-        EveryDetail.Text = all.Count == 1 ? "1 station" : $"{all.Count:N0} stations";
-        ClearLink.Visibility = _service.HasLanguages ? Visibility.Visible : Visibility.Collapsed;
-        // A first language ticked leaves them out by itself
-        bool unlistedOut = _service.IsUnlistedOut;
-        NotListedCheck.Visibility = unlistedOut ? Visibility.Visible : Visibility.Hidden;
-        NotListedName.FontWeight = unlistedOut ? FontWeights.SemiBold : FontWeights.Normal;
-        NotListedDetail.Text = unlistedOut ? LeftOut(byUnlisted) : _notListed.Detail;
+        EveryDetail.Text = MapLanguage.Stations(any);
+        ClearLink.Visibility = some ? Visibility.Visible : Visibility.Collapsed;
+        NotListedRow.IsEnabled = some;
+        NotListedRow.Opacity = some ? 1 : 0.5;
+        bool hasUnlisted = _service.HasUnlisted;
+        NotListedCheck.Visibility = hasUnlisted ? Visibility.Visible : Visibility.Hidden;
+        NotListedName.FontWeight = hasUnlisted ? FontWeights.SemiBold : FontWeights.Normal;
+        NotListedDetail.Text = MapLanguage.Stations(unlisted);
         bool strict = _service.IsStrict;
-        StrictRow.Opacity = _service.HasLanguages ? 1 : 0.5;
+        StrictRow.Opacity = some ? 1 : 0.5;
         StrictCheck.Visibility = strict ? Visibility.Visible : Visibility.Hidden;
         StrictName.FontWeight = strict ? FontWeights.SemiBold : FontWeights.Normal;
         StrictDetail.Text = byStrict > 0 ? $"{byStrict:N0} left out" : "";
         bool matching = _service.IsMatching;
         MatchCheck.Visibility = matching ? Visibility.Visible : Visibility.Hidden;
         MatchName.FontWeight = matching ? FontWeights.SemiBold : FontWeights.Normal;
-        MatchDetail.Text = matching ? LeftOut(byMatch) : "";
+        MatchDetail.Text = !matching ? "" : byMatch == 0 ? "none left out" : $"{byMatch:N0} left out";
         int shown = _service.Filter(all.ToList()).Count;
         Reach.Text = _everywhere
             ? !_service.IsOn ? $"All {all.Count:N0} stations in the world" : $"{shown:N0} of the world's {all.Count:N0} stations"
             : !_service.IsOn ? $"The map shows all {all.Count:N0} stations" : $"The map shows {shown:N0} of {all.Count:N0} stations";
     }
 
-    private static string LeftOut(int count) => count == 0 ? "none left out" : $"{count:N0} left out";
-
-    private void Find_TextChanged(object sender, TextChangedEventArgs e) => ShowLanguages();
+    private void Find_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        ShowLanguages();
+        Scroller.ScrollToTop();
+    }
 
     private void Language_Click(object sender, RoutedEventArgs e)
     {
@@ -176,7 +179,7 @@ public partial class MapFilterPicker : UserControl
 
     private void NotListed_Click(object sender, RoutedEventArgs e)
     {
-        _service.IsUnlistedOut = !_service.IsUnlistedOut;
+        _service.HasUnlisted = !_service.HasUnlisted;
         Refresh();
     }
 
@@ -239,13 +242,6 @@ public partial class MapFilterPicker : UserControl
     }
 
     private void Every_Click(object sender, RoutedEventArgs e)
-    {
-        ApplyEntries(); // typed just now, they're kept as well
-        _service.Clear();
-        Recount();
-    }
-
-    private void Clear_Click(object sender, RoutedEventArgs e)
     {
         _service.ClearLanguages();
         Recount();

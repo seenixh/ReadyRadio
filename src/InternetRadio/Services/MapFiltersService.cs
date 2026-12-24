@@ -9,7 +9,10 @@ public sealed class MapLanguage(string name, int count, bool isChosen) : Observa
 
     public string Name { get; } = name;
     public int Count { get; } = count;
-    public string Detail => Count == 1 ? "1 station" : $"{Count:N0} stations";
+    public string Detail => Stations(Count);
+
+    /// <summary>"1 station", "2,264 stations".</summary>
+    public static string Stations(int count) => count == 1 ? "1 station" : $"{count:N0} stations";
 
     public bool IsChosen
     {
@@ -21,9 +24,8 @@ public sealed class MapLanguage(string name, int count, bool isChosen) : Observa
 /// <summary>
 /// Which stations the world maps show, the World map page's and the radio's alike. With any languages ticked, they show only
 /// the stations that broadcast in one of them, and the strict filter leaves out the ones with a name in another language as
-/// well. The stations that name no language can be left out or put in, with some languages or with all of them. The station
-/// title filter leaves out the ones whose name has one of its entries, in any language. With none of these, they show every
-/// station. Kept in the settings.
+/// well. The stations that name no language can be put in with them. The station title filter leaves out the ones whose name
+/// has one of its entries, in any language. With none of these, they show every station. Kept in the settings.
 /// </summary>
 public sealed class MapFiltersService(SettingsService settings)
 {
@@ -39,28 +41,21 @@ public sealed class MapFiltersService(SettingsService settings)
     private List<string> Chosen => settings.Current.MapLanguages ??= new();
 
     /// <summary>The map leaves out some stations.</summary>
-    public bool IsOn => HasLanguages || IsListedOnly || IsMatching;
+    public bool IsOn => HasLanguages || IsMatching;
 
-    /// <summary>The map is limited to some languages.</summary>
+    /// <summary>The map is limited to some languages. Without, it shows every station, less those of the title filter.</summary>
     public bool HasLanguages => Chosen.Exists(n => n != NotListed);
 
-    /// <summary>The map shows every language, but not the stations that name none.</summary>
-    public bool IsListedOnly => !HasLanguages && settings.Current.MapUnlistedOut;
-
     /// <summary>
-    /// The map leaves out the stations that name no language. A language ticked leaves them out by itself, until they're put
-    /// in with it; and with none ticked any more, it's as it was last set.
+    /// The stations that name no language are put in with the languages ticked. Without any, every station is shown, these
+    /// too, and there is nothing to put them in with: it stays off.
     /// </summary>
-    public bool IsUnlistedOut
+    public bool HasUnlisted
     {
-        get => HasLanguages ? !IsChosen(NotListed) : settings.Current.MapUnlistedOut;
+        get => HasLanguages && IsChosen(NotListed);
         set
         {
-            if (value == IsUnlistedOut) return;
-            settings.Current.MapUnlistedOut = value;
-            if (value) Chosen.Remove(NotListed);
-            else if (HasLanguages) Chosen.Add(NotListed);
-            Save();
+            if (HasLanguages) Set(NotListed, value);
         }
     }
 
@@ -81,20 +76,11 @@ public sealed class MapFiltersService(SettingsService settings)
         Save();
     }
 
-    /// <summary>Every language again, with the other filters as they are.</summary>
+    /// <summary>Every station again, in any language. The title filter stays as it is, on or off.</summary>
     public void ClearLanguages()
     {
         if (!HasLanguages) return;
         Chosen.Clear();
-        Save();
-    }
-
-    /// <summary>Every station again: all the filters off, with the title filter's entries kept.</summary>
-    public void Clear()
-    {
-        if (!IsOn && !IsStrict) return;
-        Chosen.Clear();
-        settings.Current.MapUnlistedOut = settings.Current.MapLanguagesStrict = settings.Current.MapMatchOn = false;
         Save();
     }
 
@@ -171,10 +157,10 @@ public sealed class MapFiltersService(SettingsService settings)
     public Func<IReadOnlyList<string>, string?, bool> Shows()
     {
         var chosen = Names;
-        bool some = HasLanguages, listed = IsListedOnly, strict = IsStrict;
+        bool some = HasLanguages, strict = IsStrict;
         var left = IsMatching ? Entries : null;
         return (spoken, name) =>
-            (some ? StationLanguages.Fits(spoken, chosen) && !(strict && NameLanguages.IsOther(name, chosen)) : !listed || spoken.Count > 0) &&
+            (!some || StationLanguages.Fits(spoken, chosen) && !(strict && NameLanguages.IsOther(name, chosen))) &&
             left?.Matches(name) != true;
     }
 
@@ -184,45 +170,47 @@ public sealed class MapFiltersService(SettingsService settings)
     /// </summary>
     public void Prepare(IReadOnlyList<MapStation> stations)
     {
-        if (!HasLanguages) return;
-        bool strict = IsStrict;
-        foreach (var s in stations)
-            if (s.Languages.Count > 0 && strict) NameLanguages.Of(s.Name);
+        if (!HasLanguages || !IsStrict) return;
+        foreach (var s in stations) NameLanguages.Of(s.Name);
     }
 
     /// <summary>
-    /// How many of these stations are left out for naming no language, how many the strict filter leaves out that the languages
-    /// ticked alone would show, and how many more the station title filter does.
+    /// How many of these stations the strict filter leaves out, that the languages ticked alone would show, and how many more
+    /// the station title filter does. And how many that name no language are shown when they're included: both filters go for
+    /// them as well. And how many are shown with no language ticked: every one, less those of the title filter.
     /// </summary>
-    public (int Unlisted, int Strict, int Match) LeftOut(IEnumerable<MapStation> stations)
+    public (int Strict, int Match, int Unlisted, int Every) Count(IEnumerable<MapStation> stations)
     {
         var chosen = Names;
-        bool some = HasLanguages, isStrict = some && IsStrict, unlistedOut = IsUnlistedOut;
+        bool some = HasLanguages, isStrict = some && IsStrict, unlistedOut = some && !HasUnlisted;
         var left = IsMatching ? Entries : null;
-        int unlisted = 0, strict = 0, match = 0;
+        int strict = 0, match = 0, unlisted = 0, every = 0;
         foreach (var s in stations)
-            if (unlistedOut && s.Languages.Count == 0) unlisted++;
-            else if (some && !StationLanguages.Fits(s.Languages, chosen)) continue;
-            else if (isStrict && NameLanguages.IsOther(s.Name, chosen)) strict++;
-            else if (left?.Matches(s.Name) == true) match++;
-        return (unlisted, strict, match);
+        {
+            bool names = s.Languages.Count > 0, matched = left?.Matches(s.Name) == true;
+            if (!matched) every++;
+            if (names && some && !StationLanguages.Fits(s.Languages, chosen)) continue;
+            bool isOut = !names && unlistedOut; // not one of those the other two leave out
+            if (isStrict && NameLanguages.IsOther(s.Name, chosen)) strict += isOut ? 0 : 1;
+            else if (matched) match += isOut ? 0 : 1;
+            else if (!names) unlisted++;
+        }
+        return (strict, match, unlisted, every);
     }
 
     /// <summary>
-    /// The languages of these stations by name, with those that are ticked but none of them broadcast in, and how many
-    /// name no language. Each counts the stations it would show on its own, with the other filters as they are.
+    /// The languages of these stations by name, with those that are ticked but none of them broadcast in. Each counts the
+    /// stations it would show on its own, with the other filters as they are.
     /// </summary>
-    public (List<MapLanguage> Languages, MapLanguage NotListed) Choices(IEnumerable<MapStation> stations)
+    public List<MapLanguage> Choices(IEnumerable<MapStation> stations)
     {
         var counts = new Dictionary<string, int>();
         var alone = new Dictionary<string, HashSet<string>>();
         bool strict = IsStrict;
         var left = IsMatching ? Entries : null;
-        int notListed = 0;
         foreach (var s in stations)
         {
             bool matched = left?.Matches(s.Name) == true;
-            if (s.Languages.Count == 0 && !matched) notListed++;
             foreach (var name in s.Languages)
             {
                 if (strict && !alone.ContainsKey(name)) alone[name] = [name];
@@ -231,9 +219,8 @@ public sealed class MapFiltersService(SettingsService settings)
         }
         foreach (var name in Chosen)
             if (name != NotListed) counts.TryAdd(name, 0);
-        return (counts.Select(c => new MapLanguage(c.Key, c.Value, IsChosen(c.Key)))
-                .OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
-            new MapLanguage(NotListed, notListed, !IsUnlistedOut));
+        return counts.Select(c => new MapLanguage(c.Key, c.Value, IsChosen(c.Key)))
+            .OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
     /// <summary>The filters that are on, in short: "Spanish", "4 languages · title filter", "Title filter" (empty with none on).</summary>
@@ -244,7 +231,6 @@ public sealed class MapFiltersService(SettingsService settings)
     {
         get
         {
-            if (IsListedOnly) return StationLanguages.Listed;
             var names = Chosen.Where(n => n != NotListed).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
             if (names.Count > 0 && IsChosen(NotListed)) names.Add("not listed");
             return names.Count switch

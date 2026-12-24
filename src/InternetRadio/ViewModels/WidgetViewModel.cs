@@ -1196,7 +1196,7 @@ public sealed class WidgetViewModel : ObservableObject
     /// and France" or "Random: Saved stations (2 stars and up)". (Its window tells of holding the key, and of R.)
     /// </summary>
     public string RandomToolTip =>
-        $"Random: {RandomWords.From(RandomFrom == RandomSource.World, RandomStars, RandomCountries.Select(c => CountryName(c.ToUpperInvariant(), null)), RandomLanguages, RandomIsFiltered && _app.MapFilters.IsMatching, RandomIsFiltered && _app.MapFilters.IsListedOnly)}\nRight click for menu.";
+        $"Random: {RandomWords.From(RandomFrom == RandomSource.World, RandomStars, RandomCountries.Select(c => CountryName(c.ToUpperInvariant(), null)), RandomLanguages, RandomIsFiltered && _app.MapFilters.IsMatching)}\nRight click for menu.";
 
     /// <summary>The volume bars' tooltip: a double-click mutes the radio, and while it's muted, a click unmutes it.</summary>
     public string VolumeToolTip => Player.IsMuted ? "Click to unmute" : "Volume\nDouble click to mute";

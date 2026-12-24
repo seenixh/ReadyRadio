@@ -158,8 +158,9 @@
             <TextBlock FontSize="12.5" Foreground="{DynamicResource PickSoft}" TextWrapping="Wrap" Margin="0,0,8,8"
                        Text="These apply to the radio's map and the World map page." />
 
-            <!-- Every station: ticked while no filter is on, and turns them all off -->
-            <Button Style="{StaticResource Row}" Click="Every_Click" Margin="-6,0,6,0" AutomationProperties.Name="Include every station">
+            <!-- Every station: ticked while no language is, also with the title filter on, and unticks them. Dimmed with a language
+                 ticked, and there to click all the same -->
+            <Button x:Name="EveryRow" Style="{StaticResource Row}" Click="Every_Click" Margin="-6,0,6,0" AutomationProperties.Name="Include every station">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="22" />
@@ -204,13 +205,19 @@
             <!-- From here on, the languages -->
             <DockPanel Margin="0,7,6,3">
                 <TextBlock Text="Language filter" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource PickSoft}" Margin="0,0,8,0" />
-                <Button x:Name="ClearLink" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Clear" Click="Clear_Click" Margin="8,0,0,0"
+                <Button x:Name="ClearLink" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Clear" Click="Every_Click" Margin="8,0,0,0"
                         ToolTip="Untick every language" AutomationProperties.Name="Untick every language" />
                 <Border Height="1" Background="{DynamicResource PickEdge}" VerticalAlignment="Center" Margin="0,2,0,0" />
             </DockPanel>
-            <!-- Without the stations that don't say: a language ticked leaves them out by itself, until this is unticked -->
-            <Button Style="{StaticResource Row}" Click="NotListed_Click" Margin="-6,0,6,0" AutomationProperties.Name="Exclude languages not listed"
-                    ToolTip="Leaves out the stations that don't say which language they broadcast in.">
+            <!-- The stations that don't say, too: only with a language ticked, as they're among every station -->
+            <Button x:Name="NotListedRow" Style="{StaticResource Row}" Click="NotListed_Click" Margin="-6,0,6,0"
+                    ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Include languages not listed">
+                <Button.ToolTip>
+                    <ToolTip>
+                        <TextBlock MaxWidth="320" TextWrapping="Wrap"
+                                   Text="With the languages you tick, also shows the stations that don't say which language they broadcast in. With the strict filter on, those with a name in another language stay out." />
+                    </ToolTip>
+                </Button.ToolTip>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="22" />
@@ -223,7 +230,7 @@
                     <DockPanel Grid.Column="1">
                         <TextBlock x:Name="NotListedDetail" DockPanel.Dock="Right" FontSize="11.5" Foreground="{DynamicResource PickFaint}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" />
-                        <TextBlock x:Name="NotListedName" Text="Exclude languages not listed" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
+                        <TextBlock x:Name="NotListedName" Text="Include languages not listed" FontSize="13.5" Foreground="{DynamicResource PickInk}" />
                     </DockPanel>
                 </Grid>
             </Button>

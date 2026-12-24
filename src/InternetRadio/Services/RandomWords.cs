@@ -12,17 +12,13 @@ public static class RandomWords
     /// <param name="countries">The names of the countries ticked for it; none for every country.</param>
     /// <param name="languages">Picking from the world, the languages it's limited to; none for any language.</param>
     /// <param name="matching">Picking from the world, the map's station title filter leaves some out.</param>
-    /// <param name="listed">Picking from the world, the stations that name no language are left out.</param>
-    public static string From(bool world, int stars, IEnumerable<string> countries, IReadOnlyCollection<string> languages, bool matching = false,
-        bool listed = false)
+    public static string From(bool world, int stars, IEnumerable<string> countries, IReadOnlyCollection<string> languages, bool matching = false)
     {
-        if (world && matching) return From(world, stars, countries, languages, listed: listed) + ", title filter on";
+        if (world && matching) return From(world, stars, countries, languages) + ", title filter on";
         string places = Some(Sorted(countries));
         if (!world)
             return $"Saved stations ({(stars == 0 ? "any" : StarScale.AtLeast(stars))})" + (places.Length == 0 ? "" : $" in {places}");
-        if (languages.Count == 0)
-            return listed ? places.Length == 0 ? "Worldwide stations with a language listed" : $"{places} (with a language listed)"
-                : places.Length == 0 ? "Worldwide stations" : places;
+        if (languages.Count == 0) return places.Length == 0 ? "Worldwide stations" : places;
         if (places.Length == 0) return "Worldwide stations " + In(languages);
         string spoken = Some(Spoken(languages));
         if (languages.Contains(StationLanguages.NotListed))

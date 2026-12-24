@@ -403,8 +403,6 @@ public sealed class AppSettings
     /// name none). Empty: every language.
     /// </summary>
     public List<string>? MapLanguages { get; set; } = new();
-    /// <summary>With no language ticked, the stations that name none are left out all the same.</summary>
-    public bool MapUnlistedOut { get; set; }
     /// <summary>The languages leave out stations with a name in another language too, whatever the directory says they speak.</summary>
     public bool MapLanguagesStrict { get; set; }
     /// <summary>The world maps' station title filter, as typed: "power,hitz,102" (see MatchEntries).</summary>

@@ -39,13 +39,6 @@ public class RandomWordsTests
         Assert.Equal(words, RandomWords.From(world: true, 0, Each(countries), Each(languages), matching: true));
 
     [Theory]
-    [InlineData("", false, "Worldwide stations with a language listed")]
-    [InlineData("Canada", false, "Canada (with a language listed)")]
-    [InlineData("", true, "Worldwide stations with a language listed, title filter on")]
-    public void The_world_without_the_stations_that_name_no_language(string countries, bool matching, string words) =>
-        Assert.Equal(words, RandomWords.From(world: true, 0, Each(countries), [], matching, listed: true));
-
-    [Theory]
     [InlineData("", "Spanish", "Worldwide stations in Spanish")]
     [InlineData("", "Spanish,French", "Worldwide stations in French and Spanish")]
     [InlineData("", "Spanish,French,Greek,Welsh", "Worldwide stations in French, Greek, Spanish and 1 more")]
