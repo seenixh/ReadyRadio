@@ -111,9 +111,13 @@ public static class RadioPresets
     {
         CloseNote();
         var picker = new RandomPicker(vm);
-        var shadowed = new Border { Child = Plain(picker), Margin = new Thickness(Shadow), Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = 0.5, Color = Colors.Black } };
-        var popup = Over(key, shadowed, staysOpen: false);
+        var popup = Over(key, Shadowed(picker), staysOpen: false);
         picker.CloseRequested += (_, _) => popup.IsOpen = false;
+        picker.FiltersRequested += (_, _) =>
+        {
+            popup.IsOpen = false;
+            OpenMapFilters(key, vm);
+        };
         picker.PlayRequested += async (_, _) =>
         {
             popup.IsOpen = false;
@@ -122,6 +126,33 @@ public static class RadioPresets
         popup.Opened += (_, _) => picker.Focus();
         popup.IsOpen = true;
     }
+
+    /// <summary>
+    /// The world map's filters, in place of the random key's window they were opened from. Their × and Esc go back to it; a
+    /// click anywhere else closes them, as it closes any of these.
+    /// </summary>
+    private static void OpenMapFilters(FrameworkElement key, WidgetViewModel vm)
+    {
+        var stations = App.Instance.StationMap.Build(everyStation: true);
+        var picker = new MapFilterPicker(() => stations, everywhere: true);
+        var popup = Over(key, Shadowed(picker), staysOpen: false);
+        picker.CloseRequested += (_, _) =>
+        {
+            popup.IsOpen = false;
+            OpenRandomPicker(key, vm);
+        };
+        popup.Opened += (_, _) => picker.Focus();
+        popup.Closed += (_, _) => picker.ApplyEntries();
+        popup.IsOpen = true;
+    }
+
+    /// <summary>A window over a key, with room around it for its shadow.</summary>
+    private static Border Shadowed(FrameworkElement window) => new()
+    {
+        Child = Plain(window),
+        Margin = new Thickness(Shadow),
+        Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = 0.5, Color = Colors.Black },
+    };
 
     // ------------------------------------------------------------------ cards over a button
 

@@ -8,9 +8,9 @@ namespace InternetRadio.Views;
 
 /// <summary>
 /// The random key's right-click window: whether it picks from your saved stations, and how many stars they need for it,
-/// or from every station in the world, or only those in the world map's languages while it's limited to some; and the
-/// countries of the stations, to tick the ones it picks from, with "Every country" ticked while none is. A box finds a
-/// country among many. Each choice takes effect at once, and the window stays open for more.
+/// or from every station in the world, or only those the world map's filters leave while any is on, with a link to those
+/// filters; and the countries of the stations, to tick the ones it picks from, with "Every country" ticked while none is. A
+/// box finds a country among many. Each choice takes effect at once, and the window stays open for more.
 /// </summary>
 public partial class RandomPicker : UserControl
 {
@@ -48,6 +48,7 @@ public partial class RandomPicker : UserControl
 
     public event EventHandler? CloseRequested;
     public event EventHandler? PlayRequested;
+    public event EventHandler? FiltersRequested;
 
     /// <summary>The countries of the stations it picks from now (saved ones, or the world's).</summary>
     private void LoadCountries()
@@ -69,7 +70,7 @@ public partial class RandomPicker : UserControl
         string? none = _loadingWorld ? "Getting the world's stations…"
             : _countries.Count == 0 ? (_vm.RandomFrom == RandomSource.World
                 ? !_vm.WorldLoaded ? "The world's stations aren't here yet."
-                    : "The world map's language filter leaves no stations to pick from."
+                    : "The world map's filters leave no stations to pick from."
                 : _vm.SavedWithStars(_vm.RandomStars) == 0 ? "It has no stations to pick from yet."
                 : "None of these stations say what country they're from, so it picks from all of them.")
             : shown.Count == 0 ? $"No country has “{find}” in its name."
@@ -102,13 +103,16 @@ public partial class RandomPicker : UserControl
             level.Tag = i == stars ? "On" : null;
             level.ToolTip = (i == 0 ? "Any saved station" : StarScale.AtLeast(i)) + (count == 1 ? ": 1 station" : $": {count:N0} stations");
         }
-        bool filtered = from == RandomSource.World && _vm.MapLanguages != null, inLanguages = filtered && _vm.RandomInMapLanguages;
-        LanguagesRow.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
-        LanguagesCheck.Visibility = inLanguages ? Visibility.Visible : Visibility.Hidden;
-        LanguagesName.FontWeight = inLanguages ? FontWeights.SemiBold : FontWeights.Normal;
+        bool filtered = from == RandomSource.World && _vm.MapIsFiltered, applied = filtered && _vm.RandomInMapFilters;
+        FiltersRow.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
+        FiltersCheck.Visibility = applied ? Visibility.Visible : Visibility.Hidden;
+        FiltersName.FontWeight = applied ? FontWeights.SemiBold : FontWeights.Normal;
+        FiltersLink.Visibility = from == RandomSource.World ? Visibility.Visible : Visibility.Collapsed;
+        FiltersLink.IsEnabled = !_loadingWorld && _vm.WorldLoaded; // they're chosen from the world's stations
+        FiltersLink.Opacity = FiltersLink.IsEnabled ? 1 : 0.5;
         var (some, all) = _loadingWorld ? (0, 0) : _vm.RandomReach;
         WorldDetail.Text = _loadingWorld ? "Getting them…"
-            : inLanguages && everywhere > 0 ? $"{all:N0} of {everywhere:N0} stations"
+            : applied && everywhere > 0 ? $"{all:N0} of {everywhere:N0} stations"
             : everywhere > 0 ? $"{everywhere:N0} stations, the world map's and yours"
             : "The world map's stations and yours";
 
@@ -153,11 +157,13 @@ public partial class RandomPicker : UserControl
         LoadCountries();
     }
 
-    private void Languages_Click(object sender, RoutedEventArgs e)
+    private void Filters_Click(object sender, RoutedEventArgs e)
     {
-        _vm.RandomInMapLanguages = !_vm.RandomInMapLanguages;
+        _vm.RandomInMapFilters = !_vm.RandomInMapFilters;
         LoadCountries();
     }
+
+    private void FiltersLink_Click(object sender, RoutedEventArgs e) => FiltersRequested?.Invoke(this, EventArgs.Empty);
 
     private void Find_TextChanged(object sender, TextChangedEventArgs e) => ShowCountries();
 

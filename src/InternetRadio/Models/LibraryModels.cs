@@ -206,8 +206,8 @@ public sealed class AppSettings
     public int RandomStars { get; set; }
 
     /// <summary>
-    /// Picking from every station in the world, the random key keeps to the languages the world maps are limited to
-    /// (<see cref="MapLanguages"/>), while they are.
+    /// Picking from every station in the world, the random key goes by the world maps' filters (<see cref="MapLanguages"/>,
+    /// <see cref="MapMatch"/>), while there are any.
     /// </summary>
     public bool RandomMapLanguages { get; set; }
 
@@ -399,12 +399,18 @@ public sealed class AppSettings
     /// <summary>What the world map shows: "Library" (your stations) or "Directory" (every station with a location).</summary>
     public string MapSource { get; set; } = "Library";
     /// <summary>
-    /// The languages both world maps are limited to, such as "Spanish" (and MapLanguagesService.NotListed for stations that
+    /// The languages both world maps are limited to, such as "Spanish" (and MapFiltersService.NotListed for stations that
     /// name none). Empty: every language.
     /// </summary>
     public List<string>? MapLanguages { get; set; } = new();
+    /// <summary>With every language, the stations that name none are left out all the same.</summary>
+    public bool MapUnlistedOut { get; set; }
     /// <summary>The languages leave out stations with a name in another language too, whatever the directory says they speak.</summary>
     public bool MapLanguagesStrict { get; set; }
+    /// <summary>The world maps' station match filter, as typed: "power,hitz,102" (see MatchEntries).</summary>
+    public string? MapMatch { get; set; }
+    /// <summary>The stations whose name has one of its entries are left out; off, the entries are only kept.</summary>
+    public bool MapMatchOn { get; set; }
     /// <summary>Clicking a dot on the world map marks it, so you can see which stations you've tried.</summary>
     public bool MapMarkClicked { get; set; } = true;
     /// <summary>How a clicked dot is marked: "Line" (a line through it) or "Color" (another color).</summary>

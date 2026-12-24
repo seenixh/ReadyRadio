@@ -12,8 +12,8 @@ namespace InternetRadio.Controls;
 /// The world map as a unit on the radio's panel, like the VU meters: the map in a dark window right across the unit.
 /// While the pointer is over it, a column of bold symbols fades in along its right edge (each named in a tooltip):
 /// + and − zoom in and out, the globe shows the whole world, the person and the dots show your stations or every
-/// station with a location (the one showing in the accent color), the letters limit the map to some languages (in the
-/// accent color while it is, with a note in the map's corner), and the key opens the key beside the radio (in the
+/// station with a location (the one showing in the accent color), the funnel opens the map's filters (in the
+/// accent color while any is on, with a note in the map's corner), and the key opens the key beside the radio (in the
 /// accent color while it's open). On the map itself, scroll to zoom, drag to move, hover over a dot to see what's on
 /// and click it to play. The visualizer can play over the map while the radio plays (the wave symbol turns it on and
 /// off), with the song's lyrics over it (the lines-and-note symbol, shown while it's on); both step aside while the
@@ -35,20 +35,20 @@ public sealed class MapDeck : FrameworkElement
     private static readonly Rect WorldKey = KeyRect(83);
     private static readonly Rect MineKey = KeyRect(114);
     private static readonly Rect AllKey = KeyRect(142);
-    private static readonly Rect LanguageKey = KeyRect(170);
+    private static readonly Rect FiltersKey = KeyRect(170);
     private static readonly Rect LegendKey = KeyRect(201);
     private static readonly Rect VisualizerKey = KeyRect(234);
     private static readonly Rect LyricsKey = KeyRect(262);
     /// <summary>How far the shade behind the symbols reaches in from the map's right edge.</summary>
     private const double ShadeWidth = 70;
 
-    private enum Key { None, ZoomIn, ZoomOut, World, Mine, All, Language, Legend, Visualizer, Lyrics }
+    private enum Key { None, ZoomIn, ZoomOut, World, Mine, All, Filters, Legend, Visualizer, Lyrics }
 
     private static readonly (Key Key, Rect Rect, string Name)[] Keys =
     {
         (Key.ZoomIn, ZoomInKey, "Zoom in"), (Key.ZoomOut, ZoomOutKey, "Zoom out"), (Key.World, WorldKey, "Show the whole world"),
         (Key.Mine, MineKey, "Show your saved stations"), (Key.All, AllKey, "Show every station"),
-        (Key.Language, LanguageKey, "Show only some languages"), (Key.Legend, LegendKey, "Key"),
+        (Key.Filters, FiltersKey, "Filters"), (Key.Legend, LegendKey, "Key"),
         (Key.Visualizer, VisualizerKey, "Visualizer over the map, while the radio plays"),
         (Key.Lyrics, LyricsKey, "The song's lyrics over the visualizer"),
     };
@@ -68,7 +68,7 @@ public sealed class MapDeck : FrameworkElement
     private readonly DispatcherTimer _fade = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private string _plateKey = VuTheme.All[0].Key;
     private bool _showsAll = true;
-    private bool _keyOpen, _languageOn, _holdSymbols;
+    private bool _keyOpen, _filtersOn, _holdSymbols;
     private Key _pressed, _hot;
     /// <summary>How far the symbols have faded in (0 hidden, 1 shown), and where they're heading.</summary>
     private double _shown, _target;
@@ -134,22 +134,22 @@ public sealed class MapDeck : FrameworkElement
     /// <summary>MINE or ALL was pressed: true for every station.</summary>
     public event EventHandler<bool>? SourceClicked;
 
-    /// <summary>The language key was pressed.</summary>
-    public event EventHandler? LanguageClicked;
+    /// <summary>The filters key was pressed.</summary>
+    public event EventHandler? FiltersClicked;
 
-    /// <summary>The pointer is on the language key.</summary>
-    public bool IsOverLanguageKey => KeyAt(Mouse.GetPosition(this)) == Key.Language;
+    /// <summary>The pointer is on the filters key.</summary>
+    public bool IsOverFiltersKey => KeyAt(Mouse.GetPosition(this)) == Key.Filters;
 
-    /// <summary>What the map is limited to, such as "Spanish · 5,040 stations" (null: nothing): the language key is lit.</summary>
-    public string? LanguageNote
+    /// <summary>What the map is limited to, such as "Spanish · 5,040 stations" (null: nothing): the filters key is lit.</summary>
+    public string? FilterNote
     {
-        get => _languageOn ? _noteText.Text : null;
+        get => _filtersOn ? _noteText.Text : null;
         set
         {
             _noteText.Text = value ?? "";
             _note.Visibility = value != null ? Visibility.Visible : Visibility.Collapsed;
-            if (_languageOn == (value != null)) return;
-            _languageOn = value != null;
+            if (_filtersOn == (value != null)) return;
+            _filtersOn = value != null;
             if (IsLoaded) DrawKeys();
         }
     }
@@ -388,7 +388,7 @@ public sealed class MapDeck : FrameworkElement
             case Key.World: Map.FitWorld(); break;
             case Key.Mine: SourceClicked?.Invoke(this, false); break;
             case Key.All: SourceClicked?.Invoke(this, true); break;
-            case Key.Language: LanguageClicked?.Invoke(this, EventArgs.Empty); break;
+            case Key.Filters: FiltersClicked?.Invoke(this, EventArgs.Empty); break;
             case Key.Legend: KeyClicked?.Invoke(this, EventArgs.Empty); break;
             case Key.Visualizer: VisualizerClicked?.Invoke(this, EventArgs.Empty); break;
             case Key.Lyrics: LyricsClicked?.Invoke(this, EventArgs.Empty); break;
@@ -468,7 +468,7 @@ public sealed class MapDeck : FrameworkElement
             {
                 Key.Mine => !_showsAll,
                 Key.All => _showsAll,
-                Key.Language => _languageOn,
+                Key.Filters => _filtersOn,
                 Key.Legend => _keyOpen,
                 Key.Visualizer => _showVisualizer,
                 Key.Lyrics => _lyricsOn,
@@ -520,22 +520,16 @@ public sealed class MapDeck : FrameworkElement
                 foreach (var (dx, dy) in new[] { (-5.6, -4.6), (1.4, -6.4), (6.2, -1.6), (-1.6, 0.4), (-6.4, 4.6), (3.4, 5.4) })
                     fills.Children.Add(new EllipseGeometry(new Point(c.X + dx, c.Y + dy), 2, 2));
                 break;
-            case Key.Language:
-                // An A, and a character of another script behind it
-                strokes.Children.Add(new LineGeometry(new Point(c.X - 9, c.Y + 3.4), new Point(c.X - 4.6, c.Y - 7.4)));
-                strokes.Children.Add(new LineGeometry(new Point(c.X - 4.6, c.Y - 7.4), new Point(c.X - 0.2, c.Y + 3.4)));
-                strokes.Children.Add(new LineGeometry(new Point(c.X - 7.4, c.Y), new Point(c.X - 1.8, c.Y)));
-                strokes.Children.Add(new LineGeometry(new Point(c.X + 2, c.Y - 1.6), new Point(c.X + 9.4, c.Y - 1.6)));
-                strokes.Children.Add(new LineGeometry(new Point(c.X + 5.7, c.Y - 4.4), new Point(c.X + 5.7, c.Y - 1.6)));
-                var legs = new StreamGeometry();
-                using (var g = legs.Open())
+            case Key.Filters:
+                // A funnel
+                var funnel = new StreamGeometry();
+                using (var g = funnel.Open())
                 {
-                    g.BeginFigure(new Point(c.X + 8, c.Y - 1.6), false, false);
-                    g.BezierTo(new Point(c.X + 7.4, c.Y + 3.4), new Point(c.X + 4.6, c.Y + 6.4), new Point(c.X + 1.2, c.Y + 7.8), true, true);
-                    g.BeginFigure(new Point(c.X + 3.6, c.Y - 1.6), false, false);
-                    g.BezierTo(new Point(c.X + 4.2, c.Y + 3), new Point(c.X + 6.6, c.Y + 6.2), new Point(c.X + 9.8, c.Y + 7.8), true, true);
+                    g.BeginFigure(new Point(c.X - 7.4, c.Y - 6.6), false, true);
+                    g.PolyLineTo([new Point(c.X + 7.4, c.Y - 6.6), new Point(c.X + 1.9, c.Y + 0.2), new Point(c.X + 1.9, c.Y + 7.2),
+                        new Point(c.X - 1.9, c.Y + 4.8), new Point(c.X - 1.9, c.Y + 0.2)], true, true);
                 }
-                strokes.Children.Add(legs);
+                strokes.Children.Add(funnel);
                 break;
             case Key.Visualizer:
                 // A wave, as the visualizer swirls to the music

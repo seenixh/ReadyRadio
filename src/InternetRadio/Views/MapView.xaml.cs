@@ -35,22 +35,22 @@ public partial class MapView : UserControl
 
     private void Vm_FrameRequested(object? sender, IReadOnlyList<MapStation> stations) => Map.Show(stations);
 
-    // The languages to show, under their button
-    private LanguagePicker? _languages;
-    private long _languagesClosed;
+    // The filters, under their button
+    private MapFilterPicker? _filters;
+    private long _filtersClosed;
 
-    private void Vm_AllChanged(object? sender, EventArgs e) => _languages?.Reload();
+    private void Vm_AllChanged(object? sender, EventArgs e) => _filters?.Reload();
 
-    private void Language_Click(object sender, RoutedEventArgs e)
+    private void Filters_Click(object sender, RoutedEventArgs e)
     {
         // (the press that closed it was on the button itself: that's what it was for)
-        if (_vm is not { } vm || _languages != null || Environment.TickCount64 - _languagesClosed < 500) return;
-        (var popup, _languages) = LanguagePicker.Open(LanguageButton, () => vm.All, themed: true,
+        if (_vm is not { } vm || _filters != null || Environment.TickCount64 - _filtersClosed < 500) return;
+        (var popup, _filters) = MapFilterPicker.Open(FiltersButton, () => vm.All, themed: true,
             (size, button, shadow) => [new Point(-shadow, button.Height + 4 - shadow), new Point(-shadow, -size.Height - 4 + shadow)]);
         popup.Closed += (_, _) =>
         {
-            _languages = null;
-            _languagesClosed = LanguageButton.IsMouseOver ? Environment.TickCount64 : 0;
+            _filters = null;
+            _filtersClosed = FiltersButton.IsMouseOver ? Environment.TickCount64 : 0;
         };
     }
 

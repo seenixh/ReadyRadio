@@ -13,6 +13,9 @@ public static class StationLanguages
     /// <summary>In a choice of languages, stands for the stations that don't name one.</summary>
     public const string NotListed = "Language not listed";
 
+    /// <summary>What the stations that name a language, any, are called where a language would be.</summary>
+    public const string Listed = "Language listed";
+
     private static readonly string[] None = Array.Empty<string>();
     private static readonly ConcurrentDictionary<string, string[]> Known = new(StringComparer.Ordinal);
 

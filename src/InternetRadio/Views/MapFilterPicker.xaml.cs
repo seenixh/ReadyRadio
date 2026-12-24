@@ -2,19 +2,22 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using InternetRadio.Services;
 
 namespace InternetRadio.Views;
 
 /// <summary>
-/// The window with the languages of a world map's stations, to tick the ones it shows, with "Every language" ticked while
-/// none is, "Language not listed" for the stations that don't say, and "Strict filter" to leave out the stations with a
-/// name in another language. A box finds a language among many. Each choice takes effect at once, on both maps, and the
-/// window stays open for more.
+/// The window with a world map's filters: "Station match filter", to leave out the stations whose name has one of the entries
+/// typed under it; and the languages of its stations, to tick the ones it shows, with "Include every language" ticked while
+/// none is, "Include languages not listed" for the stations that don't say, and "Strict filter" to leave out the stations
+/// with a name in another language. A box finds a language among many. Each choice takes effect at once, on both maps, and the window
+/// stays open for more.
 /// </summary>
-public partial class LanguagePicker : UserControl
+public partial class MapFilterPicker : UserControl
 {
     private const double Shadow = 12; // the see-through margin the card's shadow is drawn in
 
@@ -27,20 +30,28 @@ public partial class LanguagePicker : UserControl
         ("PickHover", "SubtleFillColorSecondaryBrush"), ("PickPressed", "SubtleFillColorTertiaryBrush"),
     };
 
-    private readonly MapLanguagesService _service = App.Instance.MapLanguages;
+    private readonly MapFiltersService _service = App.Instance.MapFilters;
     private readonly Func<IReadOnlyList<MapStation>> _stations;
+    private readonly bool _everywhere;
     private List<MapLanguage> _languages = new();
-    private MapLanguage _notListed = new(MapLanguagesService.NotListed, 0, false);
+    // The entries go to work once the typing pauses: the start of a word is in many more names than the word
+    private readonly DispatcherTimer _typed = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private MapLanguage _notListed = new(MapFiltersService.NotListed, 0, false);
 
-    private LanguagePicker(Func<IReadOnlyList<MapStation>> stations)
+    /// <param name="stations">The stations to filter, before the filters.</param>
+    /// <param name="everywhere">They're all the world's, whatever a map shows.</param>
+    public MapFilterPicker(Func<IReadOnlyList<MapStation>> stations, bool everywhere = false)
     {
         InitializeComponent();
         _stations = stations;
-        AutomationProperties.SetName(this, "Languages on the map");
+        _everywhere = everywhere;
+        AutomationProperties.SetName(this, "Filters on the map");
+        Entries.Text = _service.MatchText;
+        _typed.Tick += (_, _) => ApplyEntries();
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != System.Windows.Input.Key.Escape) return;
-            CloseRequested?.Invoke(this, EventArgs.Empty);
+            if (e.Key != Key.Escape) return;
+            Close();
             e.Handled = true;
         };
         Reload();
@@ -52,16 +63,17 @@ public partial class LanguagePicker : UserControl
         });
     }
 
-    private event EventHandler? CloseRequested;
+    /// <summary>Its × or Esc: what was typed has gone to work by then.</summary>
+    public event EventHandler? CloseRequested;
 
     /// <summary>Opens the window by a map.</summary>
-    /// <param name="stations">The map's stations, before the languages.</param>
+    /// <param name="stations">The map's stations, before the filters.</param>
     /// <param name="themed">In the app's theme rather than dark.</param>
     /// <param name="place">Where it goes: given its size and its target's in screen pixels, and the shadow's in both.</param>
-    public static (Popup Popup, LanguagePicker Picker) Open(FrameworkElement target, Func<IReadOnlyList<MapStation>> stations, bool themed,
+    public static (Popup Popup, MapFilterPicker Picker) Open(FrameworkElement target, Func<IReadOnlyList<MapStation>> stations, bool themed,
         Func<Size, Size, double, Point[]> place)
     {
-        var picker = new LanguagePicker(stations);
+        var picker = new MapFilterPicker(stations);
         if (themed)
             foreach (var (name, theme) in Themed)
                 if (target.TryFindResource(theme) is Brush brush) picker.Resources[name] = brush;
@@ -90,6 +102,7 @@ public partial class LanguagePicker : UserControl
         };
         picker.CloseRequested += (_, _) => popup.IsOpen = false;
         popup.Opened += (_, _) => picker.Focus();
+        popup.Closed += (_, _) => picker.ApplyEntries();
         popup.IsOpen = true;
         return (popup, picker);
     }
@@ -124,19 +137,29 @@ public partial class LanguagePicker : UserControl
 
     private void Refresh()
     {
-        bool every = !_service.IsOn;
+        bool every = !_service.HasLanguages;
         EveryCheck.Visibility = every ? Visibility.Visible : Visibility.Hidden;
         EveryName.FontWeight = every ? FontWeights.SemiBold : FontWeights.Normal;
-        NotListedCheck.Visibility = _notListed.IsChosen ? Visibility.Visible : Visibility.Hidden;
-        NotListedName.FontWeight = _notListed.IsChosen ? FontWeights.SemiBold : FontWeights.Normal;
+        // Ticking a first language leaves them out, and going back to every language puts them in
+        bool unlisted = _service.HasUnlisted;
+        NotListedCheck.Visibility = unlisted ? Visibility.Visible : Visibility.Hidden;
+        NotListedName.FontWeight = unlisted ? FontWeights.SemiBold : FontWeights.Normal;
         NotListedDetail.Text = _notListed.Detail;
         var all = _stations();
         bool strict = _service.IsStrict;
-        int left = _service.LeftOut(all);
+        var (byStrict, byMatch) = _service.LeftOut(all);
+        StrictRow.Opacity = _service.CanBeStrict ? 1 : 0.5;
         StrictCheck.Visibility = strict ? Visibility.Visible : Visibility.Hidden;
         StrictName.FontWeight = strict ? FontWeights.SemiBold : FontWeights.Normal;
-        StrictDetail.Text = left > 0 ? $"{left:N0} left out" : "";
-        Reach.Text = every ? $"The map shows all {all.Count:N0} stations" : $"The map shows {_service.Filter(all.ToList()).Count:N0} of {all.Count:N0} stations";
+        StrictDetail.Text = byStrict > 0 ? $"{byStrict:N0} left out" : "";
+        bool matching = _service.IsMatching;
+        MatchCheck.Visibility = matching ? Visibility.Visible : Visibility.Hidden;
+        MatchName.FontWeight = matching ? FontWeights.SemiBold : FontWeights.Normal;
+        MatchDetail.Text = !matching ? "" : byMatch == 0 ? "none left out" : $"{byMatch:N0} left out";
+        int shown = _service.Filter(all.ToList()).Count;
+        Reach.Text = _everywhere
+            ? !_service.IsOn ? $"All {all.Count:N0} stations in the world" : $"{shown:N0} of the world's {all.Count:N0} stations"
+            : !_service.IsOn ? $"The map shows all {all.Count:N0} stations" : $"The map shows {shown:N0} of {all.Count:N0} stations";
     }
 
     private void Find_TextChanged(object sender, TextChangedEventArgs e) => ShowLanguages();
@@ -146,15 +169,61 @@ public partial class LanguagePicker : UserControl
         if ((sender as FrameworkElement)?.DataContext is MapLanguage language) Toggle(language);
     }
 
-    private void NotListed_Click(object sender, RoutedEventArgs e) => Toggle(_notListed);
+    private void NotListed_Click(object sender, RoutedEventArgs e)
+    {
+        _service.HasUnlisted = !_service.HasUnlisted;
+        Refresh();
+    }
 
     private void Strict_Click(object sender, RoutedEventArgs e)
     {
         _service.IsStrict = !_service.IsStrict;
-        // The languages' counts follow it, and the list stays where it was
+        Recount();
+    }
+
+    // The languages' counts follow the other filters, and the list stays where it was
+    private void Recount()
+    {
         double at = Scroller.VerticalOffset;
         Reload();
         Scroller.ScrollToVerticalOffset(at);
+    }
+
+    private void Match_Click(object sender, RoutedEventArgs e)
+    {
+        // A click turns over what the box shows, also when entries were typed just before it
+        bool matching = !_service.IsMatching;
+        ApplyEntries();
+        if (!_service.HasEntries)
+        {
+            Entries.Focus();
+            return;
+        }
+        _service.IsMatching = matching;
+        Recount();
+    }
+
+    private void Entries_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        EntriesHint.Visibility = Entries.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _typed.Stop();
+        if (Entries.Text != _service.MatchText) _typed.Start();
+    }
+
+    private void Entries_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        ApplyEntries();
+        e.Handled = true;
+    }
+
+    /// <summary>The entries go to work now, however little ago they were typed.</summary>
+    public void ApplyEntries()
+    {
+        _typed.Stop();
+        if (Entries.Text == _service.MatchText) return;
+        _service.Match(Entries.Text);
+        Recount();
     }
 
     private void Toggle(MapLanguage language)
@@ -166,11 +235,17 @@ public partial class LanguagePicker : UserControl
 
     private void Every_Click(object sender, RoutedEventArgs e)
     {
+        if (!_service.HasLanguages) return; // it is every language already
         foreach (var l in _languages) l.IsChosen = false;
-        _notListed.IsChosen = false;
         _service.Clear();
         Refresh();
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void Close()
+    {
+        ApplyEntries();
+        CloseRequested?.Invoke(this, EventArgs.Empty);
+    }
 }

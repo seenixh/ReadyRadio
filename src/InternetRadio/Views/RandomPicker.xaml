@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Width="310" FontFamily="Segoe UI Variable Text, Segoe UI" Focusable="True">
     <!-- The random key's right-click window: whether it picks from your saved stations (and how many stars they
-         need) or from every station in the world (or only those in the languages the world map is limited to), and the
+         need) or from every station in the world (or only those the world map's filters leave), and the
          countries of those stations, to tick the ones it picks from (none ticked, it picks from all of them). A dark card
          like a preset button's window, whatever the app's theme. -->
     <UserControl.Resources>
@@ -193,23 +193,27 @@
                 </Grid>
             </Button>
 
-            <!-- Under it, while the world map is limited to some languages: to pick only from the stations in them -->
-            <Button x:Name="LanguagesRow" Style="{StaticResource Row}" Click="Languages_Click" Margin="16,0,6,2"
-                    AutomationProperties.Name="Apply world map language filter(s)"
-                    ToolTip="Any language filter(s) applied to the world map, will also be applied to this setting.">
+            <!-- Under it, while any of the world map's filters is on: to pick only from the stations they leave -->
+            <Button x:Name="FiltersRow" Style="{StaticResource Row}" Click="Filters_Click" Margin="16,0,6,2"
+                    AutomationProperties.Name="Apply world map filter(s)"
+                    ToolTip="Any filter(s) applied to the world map, will also be applied to this setting.">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="22" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Border Style="{StaticResource Box}" VerticalAlignment="Top" Margin="0,2,0,0">
-                        <TextBlock x:Name="LanguagesCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                        <TextBlock x:Name="FiltersCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
                                    Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
                                    VerticalAlignment="Center" />
                     </Border>
-                    <TextBlock x:Name="LanguagesName" Grid.Column="1" Text="Apply world map language filter(s)" FontSize="12.5" Foreground="#F2FFFFFF" TextWrapping="Wrap" />
+                    <TextBlock x:Name="FiltersName" Grid.Column="1" Text="Apply world map filter(s)" FontSize="12.5" Foreground="#F2FFFFFF" TextWrapping="Wrap" />
                 </Grid>
             </Button>
+            <!-- Picking from the world, whether any filter is on or not: to the filters themselves -->
+            <Button x:Name="FiltersLink" Style="{StaticResource Link}" Tag="&#xE71C;" Content="Open world map filters" Click="FiltersLink_Click"
+                    HorizontalAlignment="Left" Margin="23,2,6,3" AutomationProperties.Name="Open world map filters"
+                    ToolTip="Choose which stations the world map leaves out, by name or language" />
 
             <!-- The countries of the stations -->
             <TextBlock Text="COUNTRIES" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF" Margin="0,12,0,4" />

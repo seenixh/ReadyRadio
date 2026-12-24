@@ -1233,12 +1233,12 @@ internal static class WidgetMenu
             x.WidgetMapSource = MapPageViewModel.LibrarySource;
             x.WidgetMap = true;
         })));
-        var languages = App.Instance.MapLanguages;
-        root.Items.Add(Command("Languages…", null, () =>
+        var filters = App.Instance.MapFilters;
+        root.Items.Add(Command("Filters…", null, () =>
         {
             if (!App.Instance.Settings.Current.WidgetMap) ChangeMeters(x => x.WidgetMap = true);
-            WidgetMap.OpenLanguages();
-        }, languages.IsOn ? languages.Text : "Every language"));
+            WidgetMap.OpenFilters();
+        }, filters.IsOn ? filters.Text : "None"));
         Section(root, "Visualizer");
         root.Items.Add(Toggle("Play the visualizer over the map", s.WidgetMapVisualizer, () => ChangeMeters(x =>
         {
@@ -1887,18 +1887,18 @@ internal static class WidgetMap
     /// <summary>Each map unit's key (shown in its own window beside the radio).</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDeck, RadioMapKey> Keys = new();
 
-    /// <summary>Each map unit's stations, before the languages it's limited to.</summary>
+    /// <summary>Each map unit's stations, before the filters.</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDeck, List<MapStation>> Stations = new();
 
-    private static event EventHandler? LanguagesRequested;
+    private static event EventHandler? FiltersRequested;
 
     /// <summary>A map unit (the sender) has other stations: yours instead of every station, say, or the list arrived.</summary>
     private static event EventHandler? StationsChanged;
 
     private static bool ShowsAll => App.Instance.Settings.Current.WidgetMapSource != MapPageViewModel.LibrarySource;
 
-    /// <summary>Opens the languages by the radio's map, once a menu they were chosen in is gone and the map is there.</summary>
-    public static void OpenLanguages() => Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => LanguagesRequested?.Invoke(null, EventArgs.Empty));
+    /// <summary>Opens the filters by the radio's map, once a menu they were chosen in is gone and the map is there.</summary>
+    public static void OpenFilters() => Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => FiltersRequested?.Invoke(null, EventArgs.Empty));
 
     private static List<MapStation> All(MapDeck deck) => Stations.TryGetValue(deck, out var all) ? all : new();
 
@@ -1954,14 +1954,14 @@ internal static class WidgetMap
         deck.VisualizerClicked += (_, _) => WidgetMenu.ChangeMeters(x => x.WidgetMapVisualizer = !x.WidgetMapVisualizer);
         deck.LyricsClicked += (_, _) => app.Lyrics.OnMap = !app.Lyrics.OnMap;
 
-        // The languages to show, in a window beside the map that stays open for more
+        // The filters, in a window beside the map that stays open for more
         Popup? open = null;
         long closed = 0;
-        void ShowLanguages()
+        void ShowFilters()
         {
             // (the press that closed it was on the key itself: that's what it was for)
             if (open != null || !deck.IsVisible || Environment.TickCount64 - closed < 500) return;
-            (open, var picker) = LanguagePicker.Open(deck, () => All(deck), themed: false, (size, map, shadow) =>
+            (open, var picker) = MapFilterPicker.Open(deck, () => All(deck), themed: false, (size, map, shadow) =>
             {
                 // To the right of the radio, or to its left; with no room there, over the map beside the symbols
                 double scale = map.Width / MapDeck.DeckWidth, gap = 28 * scale;
@@ -1982,14 +1982,14 @@ internal static class WidgetMap
             open.Closed += (_, _) =>
             {
                 StationsChanged -= reload;
-                closed = deck.IsOverLanguageKey ? Environment.TickCount64 : 0;
+                closed = deck.IsOverFiltersKey ? Environment.TickCount64 : 0;
                 open = null;
                 deck.HoldSymbols = false;
             };
         }
-        deck.LanguageClicked += (_, _) => ShowLanguages();
-        EventHandler onLanguagesRequested = (_, _) => ShowLanguages();
-        EventHandler onLanguages = (_, _) =>
+        deck.FiltersClicked += (_, _) => ShowFilters();
+        EventHandler onFiltersRequested = (_, _) => ShowFilters();
+        EventHandler onFilters = (_, _) =>
         {
             if (deck.IsVisible) ShowStations(deck);
         };
@@ -2004,10 +2004,10 @@ internal static class WidgetMap
             app.StationMap.Changed += onChanged;
             app.MapMarks.Changed -= onMarks;
             app.MapMarks.Changed += onMarks;
-            app.MapLanguages.Changed -= onLanguages;
-            app.MapLanguages.Changed += onLanguages;
-            LanguagesRequested -= onLanguagesRequested;
-            LanguagesRequested += onLanguagesRequested;
+            app.MapFilters.Changed -= onFilters;
+            app.MapFilters.Changed += onFilters;
+            FiltersRequested -= onFiltersRequested;
+            FiltersRequested += onFiltersRequested;
             app.Lyrics.PropertyChanged -= onLyrics;
             app.Lyrics.PropertyChanged += onLyrics;
             deck.LyricsOn = app.Lyrics.OnMap;
@@ -2017,8 +2017,8 @@ internal static class WidgetMap
         {
             app.StationMap.Changed -= onChanged;
             app.MapMarks.Changed -= onMarks;
-            app.MapLanguages.Changed -= onLanguages;
-            LanguagesRequested -= onLanguagesRequested;
+            app.MapFilters.Changed -= onFilters;
+            FiltersRequested -= onFiltersRequested;
             app.Lyrics.PropertyChanged -= onLyrics;
             if (open != null) open.IsOpen = false;
             keyWindow?.Close();
@@ -2052,14 +2052,14 @@ internal static class WidgetMap
         StationsChanged?.Invoke(deck, EventArgs.Empty);
     }
 
-    /// <summary>The map's stations in the languages it's limited to, with a note of them on the map.</summary>
+    /// <summary>The map's stations that the filters leave, with a note of them on the map.</summary>
     private static void ShowStations(MapDeck deck)
     {
-        var languages = App.Instance.MapLanguages;
-        var shown = languages.Filter(All(deck));
+        var filters = App.Instance.MapFilters;
+        var shown = filters.Filter(All(deck));
         deck.Map.Stations = shown;
-        deck.LanguageNote = !languages.IsOn ? null
-            : $"{languages.Text} · {(shown.Count == 0 ? "no stations here" : shown.Count == 1 ? "1 station" : $"{shown.Count:N0} stations")}";
+        deck.FilterNote = !filters.IsOn ? null
+            : $"{filters.Text} · {(shown.Count == 0 ? "no stations here" : shown.Count == 1 ? "1 station" : $"{shown.Count:N0} stations")}";
         Recount(deck);
     }
 

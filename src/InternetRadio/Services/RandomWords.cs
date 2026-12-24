@@ -4,19 +4,25 @@ namespace InternetRadio.Services;
 public static class RandomWords
 {
     /// <summary>
-    /// "Worldwide stations", "Worldwide stations in Spanish", "Canada and France", "Canada (Spanish)" or
-    /// "Saved stations (2 stars and up) in Canada".
+    /// "Worldwide stations", "Worldwide stations in Spanish", "Canada and France", "Canada (Spanish)", "Worldwide stations,
+    /// match filter on" or "Saved stations (2 stars and up) in Canada".
     /// </summary>
     /// <param name="world">It picks from every station in the world, not from the saved ones.</param>
     /// <param name="stars">Picking from the saved ones, the fewest stars they need; 0 for any.</param>
     /// <param name="countries">The names of the countries ticked for it; none for every country.</param>
-    /// <param name="languages">Picking from the world, the languages it's limited to; null for any language.</param>
-    public static string From(bool world, int stars, IEnumerable<string> countries, IReadOnlyCollection<string>? languages)
+    /// <param name="languages">Picking from the world, the languages it's limited to; none for any language.</param>
+    /// <param name="matching">Picking from the world, the map's station match filter leaves some out.</param>
+    /// <param name="listed">Picking from the world, the stations that name no language are left out.</param>
+    public static string From(bool world, int stars, IEnumerable<string> countries, IReadOnlyCollection<string> languages, bool matching = false,
+        bool listed = false)
     {
+        if (world && matching) return From(world, stars, countries, languages, listed: listed) + ", match filter on";
         string places = Some(Sorted(countries));
         if (!world)
             return $"Saved stations ({(stars == 0 ? "any" : StarScale.AtLeast(stars))})" + (places.Length == 0 ? "" : $" in {places}");
-        if (languages is not { Count: > 0 }) return places.Length == 0 ? "Worldwide stations" : places;
+        if (languages.Count == 0)
+            return listed ? places.Length == 0 ? "Worldwide stations with a language listed" : $"{places} (with a language listed)"
+                : places.Length == 0 ? "Worldwide stations" : places;
         if (places.Length == 0) return "Worldwide stations " + In(languages);
         string spoken = Some(Spoken(languages));
         if (languages.Contains(StationLanguages.NotListed))
