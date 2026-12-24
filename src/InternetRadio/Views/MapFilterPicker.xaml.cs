@@ -250,11 +250,14 @@ public partial class MapFilterPicker : UserControl
         e.Handled = true;
     }
 
-    /// <summary>The entries go to work now, however little ago they were typed.</summary>
+    /// <summary>
+    /// The entries go to work now, however little ago they were typed. Only what was typed here since the last time: they may
+    /// have been changed elsewhere, and the box still has the old ones as the window closes.
+    /// </summary>
     public void ApplyEntries()
     {
+        if (!_typed.IsEnabled) return;
         _typed.Stop();
-        if (Entries.Text == _service.MatchText) return;
         _service.Match(Entries.Text);
         Recount();
     }
