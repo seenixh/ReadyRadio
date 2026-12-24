@@ -59,7 +59,7 @@ public partial class App : Application
     public RecordingScheduler Scheduler { get; private set; } = null!;
     public StationMapService StationMap { get; private set; } = null!;
     public MapMarksService MapMarks { get; private set; } = null!;
-    public MapFiltersService MapFilters { get; private set; } = null!;
+    public FiltersService Filters { get; private set; } = null!;
     public StationSongProbe SongProbe { get; private set; } = null!;
     public VisualizerService Visualizer { get; private set; } = null!;
     public TrayService? Tray { get; private set; }
@@ -208,8 +208,8 @@ public partial class App : Application
         if (_fillMapOnFirstRun) _ = FillMapAsync();
         MapMarks = new MapMarksService(Settings);
         MapMarks.Load();
-        MapFilters = new MapFiltersService(Settings);
-        StationMap.Prepare = MapFilters.Prepare;
+        Filters = new FiltersService(Settings);
+        StationMap.Prepare = Filters.Prepare;
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;

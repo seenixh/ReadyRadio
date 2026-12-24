@@ -116,7 +116,7 @@ public static class RadioPresets
         picker.FiltersRequested += (_, _) =>
         {
             popup.IsOpen = false;
-            OpenMapFilters(key, vm);
+            OpenRandomFilters(key, vm);
         };
         picker.PlayRequested += async (_, _) =>
         {
@@ -128,13 +128,13 @@ public static class RadioPresets
     }
 
     /// <summary>
-    /// The world map's filters, in place of the random key's window they were opened from. Their × and Esc go back to it; a
-    /// click anywhere else closes them, as it closes any of these.
+    /// The random key's filters, in place of its window they were opened from. Their × and Esc go back to it; a click anywhere
+    /// else closes them, as it closes any of these.
     /// </summary>
-    private static void OpenMapFilters(FrameworkElement key, WidgetViewModel vm)
+    private static void OpenRandomFilters(FrameworkElement key, WidgetViewModel vm)
     {
-        var stations = App.Instance.StationMap.Build(everyStation: true);
-        var picker = new MapFilterPicker(() => stations, everywhere: true);
+        var picker = new FilterPicker(FilterFor.Random);
+        picker.Fit(WidgetPlacement.RoomBy(key));
         var popup = Over(key, Shadowed(picker), staysOpen: false);
         picker.CloseRequested += (_, _) =>
         {

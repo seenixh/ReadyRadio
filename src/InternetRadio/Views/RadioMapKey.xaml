@@ -48,33 +48,29 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <Ellipse Width="12" Height="12" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
                 <TextBlock Style="{StaticResource Row}" Text="Saved stations, where they are" />
 
-                <Ellipse Grid.Row="1" Width="12" Height="12" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="2.5" />
-                <TextBlock Grid.Row="1" Style="{StaticResource Row}" Text="Saved stations with only a country, in its middle" />
+                <Ellipse Grid.Row="1" Width="12" Height="12" Fill="#3FC8B9" />
+                <TextBlock Grid.Row="1" Style="{StaticResource Row}" Text="Other stations from the directory (with ALL)" />
 
-                <Ellipse Grid.Row="2" Width="12" Height="12" Fill="#3FC8B9" />
-                <TextBlock Grid.Row="2" Style="{StaticResource Row}" Text="Other stations from the directory (with ALL)" />
-
-                <Grid Grid.Row="3" Width="24" Height="24">
+                <Grid Grid.Row="2" Width="24" Height="24">
                     <Ellipse Width="24" Height="24" Fill="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0.28" />
                     <Ellipse Width="17" Height="17" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="2" />
                     <Ellipse Width="9" Height="9" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
                 </Grid>
-                <TextBlock Grid.Row="3" Style="{StaticResource Row}" Text="Playing now (click it again to stop)" />
+                <TextBlock Grid.Row="2" Style="{StaticResource Row}" Text="Playing now (click it again to stop)" />
 
-                <Grid Grid.Row="4" Width="20" Height="20">
+                <Grid Grid.Row="3" Width="20" Height="20">
                     <Grid Visibility="{Binding MarkWithLine, Converter={StaticResource BoolToVis}}">
                         <Ellipse Width="12" Height="12" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
                         <Line X1="3.5" Y1="16.5" X2="16.5" Y2="3.5" Stroke="White" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                     </Grid>
                     <Ellipse Width="12" Height="12" Fill="#A78BFA" Visibility="{Binding MarkWithColor, Converter={StaticResource BoolToVis}}" />
                 </Grid>
-                <TextBlock Grid.Row="4" Style="{StaticResource Row}" Text="Clicked before" />
+                <TextBlock Grid.Row="3" Style="{StaticResource Row}" Text="Clicked before" />
             </Grid>
 
             <Border Height="1" Margin="0,10,6,8" Background="#22FFFFFF" />

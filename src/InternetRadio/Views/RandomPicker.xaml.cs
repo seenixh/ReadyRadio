@@ -8,15 +8,13 @@ namespace InternetRadio.Views;
 
 /// <summary>
 /// The random key's right-click window: whether it picks from your saved stations, and how many stars they need for it,
-/// or from every station in the world, or only those the world map's filters leave while any is on, with a link to those
-/// filters; and the countries of the stations, to tick the ones it picks from, with "Every country" ticked while none is. A
-/// box finds a country among many. Each choice takes effect at once, and the window stays open for more.
+/// or from every station in the world, with the ones that give no exact location or without them, and only those its filters
+/// leave, with a button to those. Each choice takes effect at once, and the window stays open for more.
 /// </summary>
 public partial class RandomPicker : UserControl
 {
     private readonly WidgetViewModel _vm;
-    private List<RandomCountry> _countries = new();
-    private bool _loadingWorld;
+    private bool _loadingWorld, _loadingUndisclosed;
 
     public RandomPicker(WidgetViewModel vm)
     {
@@ -42,46 +40,16 @@ public partial class RandomPicker : UserControl
             level.Click += (_, _) => PickStars(least);
             StarLevels.Children.Add(level);
         }
-        LoadCountries();
-        if (_vm.RandomFrom == RandomSource.World && !_vm.WorldLoaded) _ = LoadWorldAsync();
+        Refresh();
+        _ = LoadStationsAsync();
     }
+
+    /// <summary>About how many stations give no exact location, to say so before the list of them has been here.</summary>
+    private const int UsualUndisclosed = 45_000;
 
     public event EventHandler? CloseRequested;
     public event EventHandler? PlayRequested;
     public event EventHandler? FiltersRequested;
-
-    /// <summary>The countries of the stations it picks from now (saved ones, or the world's).</summary>
-    private void LoadCountries()
-    {
-        _countries = _loadingWorld ? new List<RandomCountry>() : _vm.RandomCountryChoices();
-        ShowCountries();
-        Refresh();
-    }
-
-    /// <summary>
-    /// The countries whose name has what's typed in the find box (all of them, with nothing typed). The ones ticked are on top;
-    /// one ticked in the list stays where it is until the list is shown anew, so the rows don't move under the mouse.
-    /// </summary>
-    private void ShowCountries()
-    {
-        string find = Find.Text.Trim();
-        FindHint.Visibility = find.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var shown = _countries
-            .Where(c => find.Length == 0 || c.Name.Contains(find, StringComparison.CurrentCultureIgnoreCase) || c.Code.Equals(find, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(c => c.IsChosen).ToList();
-        Countries.ItemsSource = shown;
-        string? none = _loadingWorld ? "Getting the world's stations…"
-            : _countries.Count == 0 ? (_vm.RandomFrom == RandomSource.World
-                ? !_vm.WorldLoaded ? "The world's stations aren't here yet."
-                    : "The world map's filters leave no stations to pick from."
-                : _vm.SavedWithStars(_vm.RandomStars) == 0 ? "It has no stations to pick from yet."
-                : "None of these stations say what country they're from, so it picks from all of them.")
-            : shown.Count == 0 ? $"No country has “{find}” in its name."
-            : null;
-        NoCountries.Text = none ?? "";
-        NoCountries.Visibility = none != null ? Visibility.Visible : Visibility.Collapsed;
-        Scroller.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-    }
 
     private void Refresh()
     {
@@ -106,41 +74,61 @@ public partial class RandomPicker : UserControl
             level.Tag = i == stars ? "On" : null;
             level.ToolTip = (i == 0 ? "Any saved station" : StarScale.AtLeast(i)) + (count == 1 ? ": 1 station" : $": {count:N0} stations");
         }
-        bool filtered = from == RandomSource.World && _vm.MapIsFiltered, applied = filtered && _vm.RandomInMapFilters;
-        FiltersRow.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
-        FiltersCheck.Visibility = applied ? Visibility.Visible : Visibility.Hidden;
-        FiltersName.FontWeight = applied ? FontWeights.SemiBold : FontWeights.Normal;
-        FiltersLink.Visibility = from == RandomSource.World ? Visibility.Visible : Visibility.Collapsed;
-        FiltersLink.IsEnabled = !_loadingWorld && _vm.WorldLoaded; // they're chosen from the world's stations
-        FiltersLink.Opacity = FiltersLink.IsEnabled ? 1 : 0.5;
-        var (some, all) = _loadingWorld ? (0, 0) : _vm.RandomReach;
+        bool undisclosed = _vm.RandomUndisclosed;
+        UndisclosedRow.Visibility = from == RandomSource.World ? Visibility.Visible : Visibility.Collapsed;
+        UndisclosedCheck.Visibility = undisclosed ? Visibility.Visible : Visibility.Hidden;
+        UndisclosedName.FontWeight = undisclosed ? FontWeights.SemiBold : FontWeights.Normal;
+        bool filtered = _vm.RandomIsFiltered;
+        FiltersPart.Visibility = from == RandomSource.World ? Visibility.Visible : Visibility.Collapsed;
+        FiltersButton.Tag = filtered ? "On" : null;
+        FiltersWords.Text = App.Instance.Filters.Random.Words;
+        var (some, all, without) = _loadingWorld ? (0, 0, 0) : _vm.RandomReach;
         WorldDetail.Text = _loadingWorld ? "Getting them…"
-            : applied && everywhere > 0 ? $"{all:N0} of {everywhere:N0} stations"
+            : filtered && everywhere > 0 ? $"{some - without:N0} of {everywhere:N0} stations"
             : everywhere > 0 ? $"{everywhere:N0} stations, the world map's and yours"
             : "The world map's stations and yours";
+        int extra = _vm.UndisclosedCount; // 0 until they've been here once
+        UndisclosedDetail.Text = undisclosed && _loadingUndisclosed ? "Getting them…"
+            : undisclosed && !_loadingWorld && !_vm.UndisclosedLoaded ? "Couldn't get them. Check the internet connection."
+            : extra == 0 && !_vm.UndisclosedLoaded ? $"About {UsualUndisclosed:N0} stations"
+            : filtered && undisclosed ? $"{without:N0} of {extra:N0} stations"
+            : $"{extra:N0} stations";
+        UndisclosedTip.Text = $"Enabling this option adds an additional {(extra == 0 && !_vm.UndisclosedLoaded ? $"{UsualUndisclosed:N0} or so" : $"{extra:N0}")} radio stations to search. " +
+                              "These radio stations do not disclose an exact location other than their corresponding country, which is why they're not added to the world map.";
 
-        Hint.Text = "Click the key (or press R) to play a station picked at random, or hold it for one of your 3\u2011star stations. Tick countries to pick only from their stations.";
+        Hint.Text = "Click the key (or press R) to play a station picked at random, or hold it for one of your 3\u2011star stations.";
 
-        bool every = !_countries.Any(c => c.IsChosen) && !_loadingWorld;
-        EveryCheck.Visibility = every ? Visibility.Visible : Visibility.Hidden;
-        EveryName.FontWeight = every ? FontWeights.SemiBold : FontWeights.Normal;
         PlayLink.IsEnabled = !_loadingWorld;
         if (_loadingWorld)
         {
             Reach.Text = "";
             return;
         }
-        Reach.Text = every ? all == 0 ? "" : $"Picks from all {all:N0}" : $"Picks from {some:N0} of {all:N0}";
+        Reach.Text = filtered ? $"Picks from {some:N0} of {all:N0}" : all == 0 ? "" : $"Picks from all {all:N0}";
     }
 
-    /// <summary>The world's stations, the first time they're asked for: the window says so while they come.</summary>
-    private async Task LoadWorldAsync()
+    /// <summary>
+    /// The world's stations, the first time they're asked for, and the ones without an exact location if it picks from them:
+    /// the window says so while they come. (While those do, the rest of it is there to use.)
+    /// </summary>
+    private async Task LoadStationsAsync()
     {
-        _loadingWorld = true;
-        LoadCountries();
-        await _vm.LoadWorldAsync();
-        _loadingWorld = false;
-        LoadCountries();
+        if (_vm.RandomFrom == RandomSource.World && !_vm.WorldLoaded)
+        {
+            _loadingWorld = true;
+            Refresh();
+            await _vm.LoadWorldAsync();
+            _loadingWorld = false;
+            Refresh();
+        }
+        if (_vm.RandomFrom == RandomSource.World && _vm.RandomUndisclosed && !_vm.UndisclosedLoaded)
+        {
+            _loadingUndisclosed = true;
+            Refresh();
+            await _vm.LoadUndisclosedAsync(wait: true);
+            _loadingUndisclosed = false;
+            Refresh();
+        }
     }
 
     private void Saved_Click(object sender, RoutedEventArgs e) => PickFrom(RandomSource.Saved);
@@ -150,45 +138,24 @@ public partial class RandomPicker : UserControl
     {
         if (_vm.RandomFrom == source) return;
         _vm.RandomFrom = source;
-        if (source == RandomSource.World && !_vm.WorldLoaded) _ = LoadWorldAsync();
-        else LoadCountries();
+        Refresh();
+        _ = LoadStationsAsync();
     }
 
     private void PickStars(int stars)
     {
         _vm.RandomStars = stars;
-        LoadCountries();
-    }
-
-    private void Filters_Click(object sender, RoutedEventArgs e)
-    {
-        _vm.RandomInMapFilters = !_vm.RandomInMapFilters;
-        LoadCountries();
-    }
-
-    private void FiltersLink_Click(object sender, RoutedEventArgs e) => FiltersRequested?.Invoke(this, EventArgs.Empty);
-
-    private void Find_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        ShowCountries();
-        Scroller.ScrollToTop();
-    }
-
-    private void Country_Click(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is not RandomCountry country) return;
-        country.IsChosen = !country.IsChosen;
-        _vm.SetRandomCountry(country.Code, country.IsChosen);
         Refresh();
     }
 
-    private void Every_Click(object sender, RoutedEventArgs e)
+    private void Undisclosed_Click(object sender, RoutedEventArgs e)
     {
-        foreach (var c in _countries) c.IsChosen = false;
-        _vm.RandomFromEveryCountry();
-        ShowCountries();
+        _vm.RandomUndisclosed = !_vm.RandomUndisclosed;
         Refresh();
+        _ = LoadStationsAsync();
     }
+
+    private void Filters_Click(object sender, RoutedEventArgs e) => FiltersRequested?.Invoke(this, EventArgs.Empty);
 
     private void Play_Click(object sender, RoutedEventArgs e) => PlayRequested?.Invoke(this, EventArgs.Empty);
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);

@@ -154,6 +154,24 @@ internal static class WidgetPlacement
         return new Rect(fromDevice.Transform(new Point(area.Left, area.Top)), fromDevice.Transform(new Point(area.Right, area.Bottom)));
     }
 
+    /// <summary>How high a window over or under something can be, on the side of it that has the most room, in its own units.</summary>
+    internal static double RoomBy(FrameworkElement target)
+    {
+        var (over, under) = RoomAround(target);
+        return Math.Max(over, under);
+    }
+
+    /// <summary>The room over something and under it, on its screen without the taskbar, in its own units.</summary>
+    internal static (double Over, double Under) RoomAround(FrameworkElement target)
+    {
+        if (Window.GetWindow(target) is not { } window || PresentationSource.FromVisual(target) is not { CompositionTarget: { } on })
+            return (0, SystemParameters.WorkArea.Height);
+        var area = ScreenArea(window);
+        double top = on.TransformFromDevice.Transform(target.PointToScreen(new Point())).Y;
+        double bottom = on.TransformFromDevice.Transform(target.PointToScreen(new Point(0, target.ActualHeight))).Y;
+        return (top - area.Top, area.Bottom - bottom);
+    }
+
     public static void Place(Window window, double fallbackWidth, double fallbackHeight)
     {
         var s = App.Instance.Settings.Current;
@@ -1233,8 +1251,8 @@ internal static class WidgetMenu
             x.WidgetMapSource = MapPageViewModel.LibrarySource;
             x.WidgetMap = true;
         })));
-        var filters = App.Instance.MapFilters;
-        root.Items.Add(Command("Filters…", null, () =>
+        var filters = App.Instance.Filters.Map;
+        root.Items.Add(Command("Filter edit…", null, () =>
         {
             if (!App.Instance.Settings.Current.WidgetMap) ChangeMeters(x => x.WidgetMap = true);
             WidgetMap.OpenFilters();
@@ -1961,15 +1979,19 @@ internal static class WidgetMap
         {
             // (the press that closed it was on the key itself: that's what it was for)
             if (open != null || !deck.IsVisible || Environment.TickCount64 - closed < 500) return;
-            (open, var picker) = MapFilterPicker.Open(deck, () => All(deck), themed: false, (size, map, shadow) =>
+            var area = Window.GetWindow(deck) is { } radio ? WidgetPlacement.ScreenArea(radio) : SystemParameters.WorkArea;
+            (open, var picker) = FilterPicker.Open(deck, () => All(deck), themed: false, area.Height, (size, map, shadow) =>
             {
                 // To the right of the radio, or to its left; with no room there, over the map beside the symbols
                 double scale = map.Width / MapDeck.DeckWidth, gap = 28 * scale;
+                // Its top is the map's, or higher, to stay clear of the taskbar
+                double dpi = System.Windows.Media.VisualTreeHelper.GetDpi(deck).DpiScaleY, at = deck.PointToScreen(new Point()).Y;
+                double top = Math.Max(area.Top * dpi - at, Math.Min(0, area.Bottom * dpi - at - size.Height + 2 * shadow)) - shadow;
                 return
                 [
-                    new Point(map.Width + gap - shadow, -shadow),
-                    new Point(-size.Width - gap + shadow, -shadow),
-                    new Point(map.Width - 60 * scale - size.Width + shadow, -shadow),
+                    new Point(map.Width + gap - shadow, top),
+                    new Point(-size.Width - gap + shadow, top),
+                    new Point(map.Width - 60 * scale - size.Width + shadow, top),
                 ];
             });
             deck.HoldSymbols = true;
@@ -2004,8 +2026,8 @@ internal static class WidgetMap
             app.StationMap.Changed += onChanged;
             app.MapMarks.Changed -= onMarks;
             app.MapMarks.Changed += onMarks;
-            app.MapFilters.Changed -= onFilters;
-            app.MapFilters.Changed += onFilters;
+            app.Filters.Map.Changed -= onFilters;
+            app.Filters.Map.Changed += onFilters;
             FiltersRequested -= onFiltersRequested;
             FiltersRequested += onFiltersRequested;
             app.Lyrics.PropertyChanged -= onLyrics;
@@ -2017,7 +2039,7 @@ internal static class WidgetMap
         {
             app.StationMap.Changed -= onChanged;
             app.MapMarks.Changed -= onMarks;
-            app.MapFilters.Changed -= onFilters;
+            app.Filters.Map.Changed -= onFilters;
             FiltersRequested -= onFiltersRequested;
             app.Lyrics.PropertyChanged -= onLyrics;
             if (open != null) open.IsOpen = false;
@@ -2055,7 +2077,7 @@ internal static class WidgetMap
     /// <summary>The map's stations that the filters leave, with a note of them on the map.</summary>
     private static void ShowStations(MapDeck deck)
     {
-        var filters = App.Instance.MapFilters;
+        var filters = App.Instance.Filters.Map;
         var shown = filters.Filter(All(deck));
         deck.Map.Stations = shown;
         deck.FilterNote = !filters.IsOn ? null

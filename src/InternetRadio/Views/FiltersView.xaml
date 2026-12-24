@@ -1,0 +1,16 @@
+<UserControl x:Class="InternetRadio.Views.FiltersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- The Filters page: the filter window's choices, on a page (see FilterPicker.AsPage) -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock Text="Filters" Style="{StaticResource PageTitle}" />
+            <TextBlock Text="{Binding Status}" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+        </StackPanel>
+        <Border x:Name="Host" Grid.Row="1" Margin="0,10,0,4" />
+    </Grid>
+</UserControl>

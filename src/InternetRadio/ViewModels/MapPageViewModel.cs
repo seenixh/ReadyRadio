@@ -18,7 +18,7 @@ public sealed class MapPageViewModel : ObservableObject
     private readonly SettingsService _settings;
     private readonly StationMapService _map;
     private readonly MapMarksService _marks;
-    private readonly MapFiltersService _filters;
+    private readonly StationFilters _filters;
     private readonly DispatcherTimer _filterTimer;
     private string _markCounts = "";
 
@@ -36,10 +36,10 @@ public sealed class MapPageViewModel : ObservableObject
         _settings = app.Settings;
         _map = app.StationMap;
         _marks = app.MapMarks;
-        _filters = app.MapFilters;
+        _filters = app.Filters.Map;
         _filters.Changed += (_, _) =>
         {
-            OnPropertyChanged(nameof(FiltersText));
+            OnPropertyChanged(nameof(FiltersWords));
             OnPropertyChanged(nameof(FiltersOn));
             if (_shown) ApplyFilter(frame: false);
         };
@@ -129,8 +129,8 @@ public sealed class MapPageViewModel : ObservableObject
 
     private void CountMarks() => MarkCounts = _marks.CountText(_all, ShowsDirectory);
 
-    /// <summary>What the Filters button says: the filters that are on.</summary>
-    public string FiltersText => _filters.IsOn ? _filters.Text : "Filters";
+    /// <summary>The filters that are on: "Filters on: English (strict) · Canada".</summary>
+    public string FiltersWords => _filters.IsOn ? "Filters on: " + _filters.Words : "";
     public bool FiltersOn => _filters.IsOn;
 
     /// <summary>The map's stations, before the search and the filters.</summary>
@@ -265,13 +265,8 @@ public sealed class MapPageViewModel : ObservableObject
             bool searched = _filter.Trim().Length > 0;
             parts.Add((searched || _filters.IsOn ? $"{shown:N0} of {total:N0} {what}" : $"{total:N0} {what}") +
                       (searched ? $" match \"{_filter.Trim()}\"" : ""));
-            if (_filters.HasLanguages) parts.Add($"only {_filters.LanguagesText}");
-            if (_filters.IsMatching)
-                parts.Add(_filters.IsReversed ? "only titles that match the title filter" : $"{_filters.Count(_all).Match:N0} left out by the title filter");
-            int approximate = _all.Count(s => s.Approximate && s.InLibrary);
-            if (approximate > 0) parts.Add($"{approximate:N0} of yours shown on their country (the directory doesn't know where)");
             int unplaced = _library.Stations.Count - _all.Count(s => s.InLibrary);
-            if (!ShowsDirectory && unplaced > 0) parts.Add($"{unplaced:N0} not on the map (no country)");
+            if (!ShowsDirectory && unplaced > 0) parts.Add($"{unplaced:N0} not on the map (no exact location)");
             if (ShowsDirectory && _map.DirectoryUpdated is { } at) parts.Add($"list from Radio Browser, {Ago(at)}");
             if (_problem != null) parts.Add(_problem);
         }

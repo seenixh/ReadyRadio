@@ -3,9 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Width="310" FontFamily="Segoe UI Variable Text, Segoe UI" Focusable="True">
     <!-- The random key's right-click window: whether it picks from your saved stations (and how many stars they
-         need) or from every station in the world (or only those the world map's filters leave), and the
-         countries of those stations, to tick the ones it picks from (none ticked, it picks from all of them). A dark card
-         like a preset button's window, whatever the app's theme. -->
+         need) or from every station in the world, with a button to its filters for those. A dark card like a preset button's
+         window, whatever the app's theme. -->
     <UserControl.Resources>
         <Style x:Key="CloseKey" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
@@ -85,23 +84,29 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
-        <!-- The box to find a country: dark like the card, whatever the app's theme -->
-        <Style x:Key="FindBox" TargetType="TextBox">
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="CaretBrush" Value="White" />
-            <Setter Property="SelectionBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-            <Setter Property="FontSize" Value="12.5" />
+        <!-- To the filters: a funnel and its name, lit while any filter is on -->
+        <Style x:Key="EditKey" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Foreground" Value="#E6FFFFFF" />
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="TextBox">
-                        <Border x:Name="Bd" Height="28" CornerRadius="5" Background="#0DFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1"
-                                Padding="25,0,6,0">
-                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False"
-                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="13" BorderThickness="1" Padding="11,4,13,5" BorderBrush="#33FFFFFF" Background="#0DFFFFFF">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE71C;" FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,1,7,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Filter edit" FontSize="12.5" VerticalAlignment="Center" />
+                            </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="On">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -193,89 +198,37 @@
                 </Grid>
             </Button>
 
-            <!-- Under it, while any of the world map's filters is on: to pick only from the stations they leave -->
-            <Button x:Name="FiltersRow" Style="{StaticResource Row}" Click="Filters_Click" Margin="16,0,6,2"
-                    AutomationProperties.Name="Apply world map filter(s)"
-                    ToolTip="Any filter(s) applied to the world map, will also be applied to this setting.">
+            <!-- Under it: to pick from the stations that give no exact location as well, which the world map can't show -->
+            <Button x:Name="UndisclosedRow" Style="{StaticResource Row}" Click="Undisclosed_Click" Margin="16,0,6,2"
+                    AutomationProperties.Name="Station locations undisclosed">
+                <Button.ToolTip>
+                    <ToolTip>
+                        <TextBlock x:Name="UndisclosedTip" MaxWidth="320" TextWrapping="Wrap" />
+                    </ToolTip>
+                </Button.ToolTip>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="22" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Border Style="{StaticResource Box}" VerticalAlignment="Top" Margin="0,2,0,0">
-                        <TextBlock x:Name="FiltersCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                        <TextBlock x:Name="UndisclosedCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
                                    Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
                                    VerticalAlignment="Center" />
                     </Border>
-                    <TextBlock x:Name="FiltersName" Grid.Column="1" Text="Apply world map filter(s)" FontSize="12.5" Foreground="#F2FFFFFF" TextWrapping="Wrap" />
+                    <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="UndisclosedName" Text="Station locations undisclosed" FontSize="12.5" Foreground="#F2FFFFFF" TextWrapping="Wrap" />
+                        <TextBlock x:Name="UndisclosedDetail" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" />
+                    </StackPanel>
                 </Grid>
             </Button>
-            <!-- Picking from the world, whether any filter is on or not: to the filters themselves -->
-            <Button x:Name="FiltersLink" Style="{StaticResource Link}" Tag="&#xE71C;" Content="Open world map filters" Click="FiltersLink_Click"
-                    HorizontalAlignment="Left" Margin="23,2,6,3" AutomationProperties.Name="Open world map filters"
-                    ToolTip="Choose which stations the world map leaves out, by name or language" />
 
-            <!-- The countries of the stations -->
-            <TextBlock Text="COUNTRIES" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF" Margin="0,12,0,4" />
-            <!-- Every country: ticked when no country is -->
-            <Button Style="{StaticResource Row}" Click="Every_Click" Margin="-6,0,6,0" AutomationProperties.Name="Every country">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource Box}">
-                        <TextBlock x:Name="EveryCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
-                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock x:Name="EveryName" Grid.Column="1" Text="Every country" FontSize="13.5" Foreground="#F2FFFFFF" />
-                </Grid>
-            </Button>
-            <!-- Finding a country among many: the list shows the ones whose name has what's typed -->
-            <Grid Margin="0,6,6,4">
-                <TextBox x:Name="Find" Style="{StaticResource FindBox}" TextChanged="Find_TextChanged"
-                         AutomationProperties.Name="Find a country" />
-                <TextBlock x:Name="FindHint" Text="Find a country" FontSize="12.5" Foreground="#73FFFFFF" Margin="27,0,0,0"
-                           VerticalAlignment="Center" IsHitTestVisible="False" />
-                <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="#99FFFFFF" Margin="9,0,0,0"
-                           VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
-            </Grid>
-            <TextBlock x:Name="NoCountries" FontSize="12.5" Foreground="#C8FFFFFF" TextWrapping="Wrap" Margin="0,2,8,2"
-                       Visibility="Collapsed" />
-            <ScrollViewer x:Name="Scroller" MaxHeight="260" VerticalScrollBarVisibility="Auto" Margin="-6,0,0,0">
-                <ItemsControl x:Name="Countries">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Style="{StaticResource Row}" Click="Country_Click" AutomationProperties.Name="{Binding Name}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="22" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Border Style="{StaticResource Box}">
-                                        <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
-                                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center" Visibility="Hidden" />
-                                    </Border>
-                                    <DockPanel Grid.Column="1">
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="11.5" Foreground="#99FFFFFF"
-                                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                                        <TextBlock x:Name="Name" Text="{Binding Name}" FontSize="13.5" Foreground="#F2FFFFFF"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </DockPanel>
-                                </Grid>
-                            </Button>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding IsChosen}" Value="True">
-                                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
-                                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+            <!-- Picking from the world: its filters, and which of them are on -->
+            <StackPanel x:Name="FiltersPart" Margin="22,5,6,4">
+                <Button x:Name="FiltersButton" Style="{StaticResource EditKey}" Click="Filters_Click" AutomationProperties.Name="Filter edit"
+                        ToolTip="Choose which stations it picks from, by language, title or country" />
+                <TextBlock x:Name="FiltersWords" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" Margin="0,5,0,0" />
+            </StackPanel>
 
             <Border Height="1" Background="#26FFFFFF" Margin="0,8,6,8" />
             <DockPanel Margin="0,0,6,0">

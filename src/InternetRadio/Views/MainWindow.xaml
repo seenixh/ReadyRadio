@@ -9,6 +9,9 @@
         Icon="pack://application:,,,/Assets/radio.ico" WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
+        <!-- (less in a low window: see FitSidebar) -->
+        <Thickness x:Key="SideRowPadding">10,8</Thickness>
+
         <ContextMenu x:Key="TabContextMenu" x:Shared="False" Opened="TabMenu_Opened">
             <MenuItem Header="Move left" Icon="&#xE72B;" InputGestureText="Ctrl+Shift+Left" Click="TabMenu_MoveLeft" />
             <MenuItem Header="Move right" Icon="&#xE72A;" InputGestureText="Ctrl+Shift+Right" Click="TabMenu_MoveRight" />
@@ -52,6 +55,9 @@
         </DataTemplate>
         <DataTemplate DataType="{x:Type vm:MapPageViewModel}">
             <views:MapView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:FiltersPageViewModel}">
+            <views:FiltersView />
         </DataTemplate>
         <DataTemplate DataType="{x:Type vm:MusicPageViewModel}">
             <views:MusicView />
@@ -108,6 +114,11 @@
 
             <ListBox DockPanel.Dock="Top" Style="{StaticResource NavListBox}" ItemsSource="{Binding NavItems}"
                      SelectedItem="{Binding SelectedNav}">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItemStyle}">
+                        <Setter Property="Padding" Value="{DynamicResource SideRowPadding}" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Grid>
@@ -140,6 +151,7 @@
                      SelectedItem="{Binding SelectedList}" AllowDrop="True">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItemStyle}">
+                        <Setter Property="Padding" Value="{DynamicResource SideRowPadding}" />
                         <Setter Property="AllowDrop" Value="True" />
                         <EventSetter Event="DragEnter" Handler="ListItem_DragEnter" />
                         <EventSetter Event="DragOver" Handler="ListItem_DragOver" />

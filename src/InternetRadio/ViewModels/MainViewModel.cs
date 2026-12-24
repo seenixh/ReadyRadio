@@ -8,7 +8,7 @@ using InternetRadio.Views;
 
 namespace InternetRadio.ViewModels;
 
-public enum SectionKind { Discover, Weather, Saved, Recent, MostPlayed, List, History, Recordings, Timers, Settings, Map, Music, Liked, Local }
+public enum SectionKind { Discover, Weather, Saved, Recent, MostPlayed, List, History, Recordings, Timers, Settings, Map, Music, Liked, Local, Filters }
 
 public sealed class NavItem : ObservableObject
 {
@@ -155,6 +155,7 @@ public sealed class MainViewModel : ObservableObject
             new(SectionKind.Saved, "Stations", "\uE8F1") { Group = StationsTabs },
             new(SectionKind.Weather, "Local weather", "\uE753"),
             new(SectionKind.Map, "World map", "\uE909"),
+            new(SectionKind.Filters, "Filters", "\uE71C"),
             new(SectionKind.Music, "My music", "\uEC4F"),
             new(SectionKind.Liked, "Liked songs", "\uEB51"),
             new(SectionKind.History, "History", "\uE823") { Group = HistoryTabs },
@@ -168,6 +169,7 @@ public sealed class MainViewModel : ObservableObject
         WeatherPage = new WeatherPageViewModel(app);
         LocalPage = new LocalStationsPageViewModel(app, WeatherPage);
         MapPage = new MapPageViewModel(app);
+        FiltersPage = new FiltersPageViewModel(app);
         MusicPage = new MusicPageViewModel(app);
         HistoryPage = new HistoryPageViewModel(app);
         LikedPage = new LikedPageViewModel(app);
@@ -269,6 +271,7 @@ public sealed class MainViewModel : ObservableObject
     public WeatherPageViewModel WeatherPage { get; }
     public LocalStationsPageViewModel LocalPage { get; }
     public MapPageViewModel MapPage { get; }
+    public FiltersPageViewModel FiltersPage { get; }
     public MusicPageViewModel MusicPage { get; }
     public HistoryPageViewModel HistoryPage { get; }
     public LikedPageViewModel LikedPage { get; }
@@ -475,6 +478,9 @@ public sealed class MainViewModel : ObservableObject
             case SectionKind.Map:
                 CurrentPage = MapPage;
                 MapPage.OnShown();
+                break;
+            case SectionKind.Filters:
+                CurrentPage = FiltersPage;
                 break;
             case SectionKind.Music:
                 CurrentPage = MusicPage;

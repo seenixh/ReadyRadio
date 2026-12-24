@@ -5,19 +5,18 @@ public static class RandomWords
 {
     /// <summary>
     /// "Worldwide stations", "Worldwide stations in Spanish", "Canada and France", "Canada (Spanish)", "Worldwide stations,
-    /// title filter on" or "Saved stations (2 stars and up) in Canada".
+    /// title filter on" or "Saved stations (2 stars and up)", which none of its filters apply to.
     /// </summary>
     /// <param name="world">It picks from every station in the world, not from the saved ones.</param>
     /// <param name="stars">Picking from the saved ones, the fewest stars they need; 0 for any.</param>
-    /// <param name="countries">The names of the countries ticked for it; none for every country.</param>
-    /// <param name="languages">Picking from the world, the languages it's limited to; none for any language.</param>
-    /// <param name="matching">Picking from the world, the map's station title filter leaves some out.</param>
+    /// <param name="countries">The names of the countries it's limited to; none for every country.</param>
+    /// <param name="languages">The languages it's limited to; none for any language.</param>
+    /// <param name="matching">Its station title filter leaves some out.</param>
     public static string From(bool world, int stars, IEnumerable<string> countries, IReadOnlyCollection<string> languages, bool matching = false)
     {
-        if (world && matching) return From(world, stars, countries, languages) + ", title filter on";
+        if (!world) return $"Saved stations ({(stars == 0 ? "any" : StarScale.AtLeast(stars))})";
+        if (matching) return From(world, stars, countries, languages) + ", title filter on";
         string places = Some(Sorted(countries));
-        if (!world)
-            return $"Saved stations ({(stars == 0 ? "any" : StarScale.AtLeast(stars))})" + (places.Length == 0 ? "" : $" in {places}");
         if (languages.Count == 0) return places.Length == 0 ? "Worldwide stations" : places;
         if (places.Length == 0) return "Worldwide stations " + In(languages);
         string spoken = Some(Spoken(languages));
@@ -35,7 +34,7 @@ public static class RandomWords
     }
 
     /// <summary>Up to three of the names, and how many more there are.</summary>
-    private static string Some(List<string> names) => names.Count switch
+    public static string Some(IReadOnlyList<string> names) => names.Count switch
     {
         0 => "",
         1 => names[0],

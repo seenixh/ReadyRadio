@@ -194,11 +194,6 @@ public sealed class AppSettings
     /// <summary>How many presets the modern radio's LCD shows: 10, 20, 30, 40 or 50.</summary>
     public int LcdPresets { get; set; } = Services.PresetRules.LcdDefault;
 
-    /// <summary>
-    /// The countries (two-letter codes) the radio's random key picks stations from. Empty, it picks from every station.
-    /// </summary>
-    public List<string> RandomCountries { get; set; } = new();
-
     /// <summary>The random key picks from every station in the world (the world map's), not just your saved ones.</summary>
     public bool RandomFromWorld { get; set; }
 
@@ -206,10 +201,13 @@ public sealed class AppSettings
     public int RandomStars { get; set; }
 
     /// <summary>
-    /// Picking from every station in the world, the random key goes by the world maps' filters (<see cref="MapLanguages"/>,
-    /// <see cref="MapMatch"/>), while there are any.
+    /// Picking from every station in the world, the random key also picks from the ones that give no exact location, only
+    /// their country, which the world map leaves out.
     /// </summary>
-    public bool RandomMapLanguages { get; set; }
+    public bool RandomUndisclosed { get; set; }
+
+    /// <summary>How many stations that added when they were last here, to say so before they're read again.</summary>
+    public int RandomUndisclosedCount { get; set; }
 
     /// <summary>The random key picked from your favorites, before they were saved stations with stars. Only read.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -398,19 +396,51 @@ public sealed class AppSettings
 
     /// <summary>What the world map shows: "Library" (your stations) or "Directory" (every station with a location).</summary>
     public string MapSource { get; set; } = "Library";
-    /// <summary>
-    /// The languages both world maps are limited to, such as "Spanish" (and MapFiltersService.NotListed for stations that
-    /// name none). Empty: every language.
-    /// </summary>
-    public List<string>? MapLanguages { get; set; } = new();
-    /// <summary>The languages leave out stations with a name in another language too, whatever the directory says they speak.</summary>
+    /// <summary>Which stations both world maps show.</summary>
+    public FilterSet? MapFilters { get; set; }
+    /// <summary>Which stations the random key picks from, picking from every station in the world.</summary>
+    public FilterSet? RandomFilters { get; set; }
+
+    // Only read: the filters that both went by in 1.9.29 when they were set to; and from before that, the world maps' filters,
+    // the countries the random key picked from, and whether it went by the maps' filters as well
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public FilterSet? SharedFilters { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public List<string>? MapLanguages { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MapLanguagesStrict { get; set; }
-    /// <summary>The world maps' station title filter, as typed: "power,hitz,102" (see MatchEntries).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public string? MapMatch { get; set; }
-    /// <summary>The stations whose name has one of its entries are left out; off, the entries are only kept.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MapMatchOn { get; set; }
-    /// <summary>The title filter the other way around: only the stations whose name has one of its entries are shown.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MapMatchReversed { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public List<string>? RandomCountries { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RandomMapLanguages { get; set; }
+
+    /// <summary>Puts the filters of older versions in the two sets there are now.</summary>
+    public void SettleFilters()
+    {
+        if (SharedFilters is { } both)
+        {
+            (MapFilters, RandomFilters) = (both, both.Copy());
+            SharedFilters = null;
+        }
+        MapFilters ??= new()
+        {
+            Languages = MapLanguages, Strict = MapLanguagesStrict, Title = MapMatch, TitleOn = MapMatchOn, TitleReversed = MapMatchReversed,
+        };
+        if (RandomFilters == null)
+        {
+            RandomFilters = RandomMapLanguages ? MapFilters.Copy() : new();
+            RandomFilters.Countries = RandomCountries;
+        }
+        MapLanguages = RandomCountries = null;
+        MapMatch = null;
+        MapLanguagesStrict = MapMatchOn = MapMatchReversed = RandomMapLanguages = false;
+    }
     /// <summary>Clicking a dot on the world map marks it, so you can see which stations you've tried.</summary>
     public bool MapMarkClicked { get; set; } = true;
     /// <summary>How a clicked dot is marked: "Line" (a line through it) or "Color" (another color).</summary>

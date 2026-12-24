@@ -39,21 +39,12 @@ public static class WorldMapData
 
     private static readonly Lazy<IReadOnlyList<MapCountry>> CoarseCountries = new(() => Load("world-110m.json.gz"));
     private static readonly Lazy<IReadOnlyList<MapCountry>> DetailedCountries = new(() => Load("world-50m.json.gz"));
-    private static readonly Lazy<Dictionary<string, MapCountry>> ByCode = new(() =>
-    {
-        var map = new Dictionary<string, MapCountry>(StringComparer.OrdinalIgnoreCase);
-        foreach (var c in Detailed.Concat(Coarse))
-            if (c.Code.Length == 2) map.TryAdd(c.Code, c);
-        return map;
-    });
 
     /// <summary>1:110 million outlines: light enough to draw the whole world.</summary>
     public static IReadOnlyList<MapCountry> Coarse => CoarseCountries.Value;
 
     /// <summary>1:50 million outlines, for zooming in.</summary>
     public static IReadOnlyList<MapCountry> Detailed => DetailedCountries.Value;
-
-    public static MapCountry? Find(string? code) => string.IsNullOrEmpty(code) ? null : ByCode.Value.GetValueOrDefault(code);
 
     public static Point Project(double latitude, double longitude)
     {

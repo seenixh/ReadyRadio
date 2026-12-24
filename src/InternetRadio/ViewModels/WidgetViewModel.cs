@@ -55,31 +55,6 @@ public sealed record FavoriteNote(bool IsStation, bool Added, string Name);
 /// <summary>What the random key picks from: your saved stations (all, or the ones with enough stars), or every station in the world.</summary>
 public enum RandomSource { Saved, World }
 
-/// <summary>A country in the random key's window: how many of the stations it picks from are from it, and whether it's ticked.</summary>
-public sealed class RandomCountry : ObservableObject
-{
-    private bool _isChosen;
-
-    public RandomCountry(string code, string name, int count, bool isChosen)
-    {
-        Code = code;
-        Name = name;
-        Count = count;
-        _isChosen = isChosen;
-    }
-
-    public string Code { get; }
-    public string Name { get; }
-    public int Count { get; }
-    public string Detail => Count == 1 ? "1 station" : $"{Count:N0} stations";
-
-    public bool IsChosen
-    {
-        get => _isChosen;
-        set => Set(ref _isChosen, value);
-    }
-}
-
 public sealed class BandOption
 {
     public BandOption(string id, string name, string shortName)
@@ -170,9 +145,8 @@ public sealed class WidgetViewModel : ObservableObject
             if (_band.Id == TopBand) ScheduleRebuild();
         };
         app.Music.Changed += (_, _) => ScheduleRebuild();
-        app.MapFilters.Changed += (_, _) =>
+        RandomFilters.Changed += (_, _) =>
         {
-            if (!RandomInMapFilters) return;
             _randomPlayed.Clear();
             OnPropertyChanged(nameof(RandomToolTip));
         };
@@ -927,10 +901,15 @@ public sealed class WidgetViewModel : ObservableObject
     private readonly HashSet<string> _randomTopPlayed = new();
     private bool _randomBusy;
 
-    private List<string> RandomCountries => _app.Settings.Current.RandomCountries;
-
-    /// <summary>A station the random key can pick: what it's known by, its country, and how to get it to play.</summary>
-    private sealed record RandomCandidate(string Key, string? CountryCode, string? Country, Func<Station> Make);
+    /// <summary>
+    /// A station the random key can pick: what it's known by, what its filters go by, and how to get it to play. Whether it's
+    /// one of those without an exact location (not one of yours).
+    /// </summary>
+    private sealed record RandomCandidate(string Key, string Name, string? Language, string? CountryCode, string? Country, Func<Station> Make,
+        bool Undisclosed = false) : IFilterStation
+    {
+        public IReadOnlyList<string> Languages => StationLanguages.Of(Language);
+    }
 
     /// <summary>What the random key picks from.</summary>
     public RandomSource RandomFrom
@@ -956,26 +935,59 @@ public sealed class WidgetViewModel : ObservableObject
         }
     }
 
-    /// <summary>Picking from every station in the world, it goes by the world map's filters, while there are any.</summary>
-    public bool RandomInMapFilters
+    /// <summary>Picking from every station in the world, it also picks from those that give no exact location, only their country.</summary>
+    public bool RandomUndisclosed
     {
-        get => _app.Settings.Current.RandomMapLanguages;
+        get => _app.Settings.Current.RandomUndisclosed;
         set
         {
-            if (RandomInMapFilters == value) return;
-            _app.Settings.Current.RandomMapLanguages = value;
+            if (RandomUndisclosed == value) return;
+            _app.Settings.Current.RandomUndisclosed = value;
             RandomChoicesChanged();
         }
     }
 
-    /// <summary>The world map leaves out some stations, which the random key can leave out too.</summary>
-    public bool MapIsFiltered => _app.MapFilters.IsOn;
+    /// <summary>The stations without an exact location are here to pick from.</summary>
+    public bool UndisclosedLoaded => _app.StationMap.UndisclosedLoaded;
 
-    /// <summary>The random key goes by the world map's filters now, picking from the world's stations.</summary>
-    private bool RandomIsFiltered => RandomInMapFilters && MapIsFiltered;
+    /// <summary>
+    /// How many stations <see cref="RandomUndisclosed"/> adds, before the filters: the ones you've saved are among yours already. As many as the last time until they're here; 0 if they never were.
+    /// </summary>
+    public int UndisclosedCount
+    {
+        get
+        {
+            var settings = _app.Settings.Current;
+            if (!UndisclosedLoaded) return Math.Max(0, settings.RandomUndisclosedCount);
+            var mine = new HashSet<string>(_app.Library.Stations.Where(s => !s.IsLocal && !string.IsNullOrWhiteSpace(s.RadioBrowserId))
+                .Select(s => s.RadioBrowserId!.Trim()), StringComparer.OrdinalIgnoreCase);
+            int count = _app.StationMap.Undisclosed.Count(m => m.DirectoryId is not { } id || !mine.Contains(id.Trim()));
+            if (settings.RandomUndisclosedCount != count)
+            {
+                settings.RandomUndisclosedCount = count;
+                _app.Settings.Save();
+            }
+            return count;
+        }
+    }
 
-    /// <summary>The languages the random key keeps to, picking from the world's stations; none for any language.</summary>
-    private IReadOnlyCollection<string> RandomLanguages => RandomIsFiltered ? _app.MapFilters.Names : [];
+    /// <summary>
+    /// Gets the stations without an exact location, from this PC (or, the first time, from the directory). Returns whether
+    /// they're here.
+    /// </summary>
+    /// <param name="wait">Waits for the directory; otherwise they're picked from once they've come.</param>
+    public async Task<bool> LoadUndisclosedAsync(bool wait)
+    {
+        try { await _app.StationMap.LoadUndisclosedAsync(wait); }
+        catch (Exception ex) { Log.Error("Getting the stations without a location for the random key failed", ex); }
+        return UndisclosedLoaded;
+    }
+
+    /// <summary>The random key's own filters, for the world's stations.</summary>
+    private StationFilters RandomFilters => _app.Filters.Random;
+
+    /// <summary>The random key goes by its filters now: any is on, and it's picking from the world's stations.</summary>
+    public bool RandomIsFiltered => RandomFrom == RandomSource.World && RandomFilters.IsOn;
 
     /// <summary>The world's stations are here to pick from (the world map's list is on this PC).</summary>
     public bool WorldLoaded => _app.StationMap.Directory.Count > 0;
@@ -995,56 +1007,60 @@ public sealed class WidgetViewModel : ObservableObject
 
     /// <summary>
     /// What the random key picks from: your saved stations with this many stars or more, or every station in the world
-    /// (the world map's, with yours as you saved them, and yours the map has no place for; only those the map's filters
-    /// leave, if it goes by them), before the countries are applied.
+    /// (the world map's, with yours as you saved them, and yours the map has no place for; the ones without an exact location,
+    /// if it picks from them), before its filters.
     /// </summary>
     private List<RandomCandidate> RandomCandidates(RandomSource from, int stars)
     {
         var mine = _app.Library.Stations.Where(s => !s.IsLocal && (from == RandomSource.World || stars == 0 || s.Rating >= stars)).ToList();
-        if (from != RandomSource.World)
-            return mine.Select(s => new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s)).ToList();
+        RandomCandidate Mine(Station s) => new("lib:" + s.Id, s.Name, s.Language, s.CountryCode, s.Country, () => s);
+        if (from != RandomSource.World) return mine.Select(Mine).ToList();
         var world = _app.StationMap.Directory;
-        var shows = RandomIsFiltered ? _app.MapFilters.Shows() : null;
-        // The map goes by the language the directory gives, and by the saved station's own if that gives none
-        bool Fits(string? listed, Station? saved, string? name) => shows == null ||
-            shows(StationLanguages.Of(string.IsNullOrWhiteSpace(listed) ? saved?.Language : listed), name);
         var byDirectoryId = new Dictionary<string, Station>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in mine)
             if (!string.IsNullOrWhiteSpace(s.RadioBrowserId)) byDirectoryId.TryAdd(s.RadioBrowserId!.Trim(), s);
-        var list = new List<RandomCandidate>(world.Count + mine.Count);
+        var list = new List<RandomCandidate>(world.Count + mine.Count + (RandomUndisclosed ? _app.StationMap.Undisclosed.Count : 0));
         var used = new HashSet<string>();
+        RandomCandidate Listed(MapStation m, bool undisclosed) =>
+            new("dir:" + (m.DirectoryId?.Trim() ?? m.StreamUrl), m.Name, m.Language, m.CountryCode, m.Country, m.ToStation, undisclosed);
         foreach (var m in world)
         {
-            if (m.DirectoryId is { } id && byDirectoryId.TryGetValue(id.Trim(), out var saved))
+            if (m.DirectoryId is not { } id || !byDirectoryId.TryGetValue(id.Trim(), out var saved))
             {
-                bool placed = !string.IsNullOrWhiteSpace(saved.CountryCode);
-                if (used.Add(saved.Id) && Fits(m.Language, saved, m.Name))
-                    list.Add(new RandomCandidate("lib:" + saved.Id, placed ? saved.CountryCode : m.CountryCode, placed ? saved.Country : m.Country, () => saved));
+                list.Add(Listed(m, undisclosed: false));
                 continue;
             }
-            if (Fits(m.Language, null, m.Name)) list.Add(new RandomCandidate("dir:" + (m.DirectoryId?.Trim() ?? m.StreamUrl), m.CountryCode, m.Country, m.ToStation));
+            if (!used.Add(saved.Id)) continue;
+            // Like the map, it goes by the language the directory gives, and by the saved station's own if that gives none
+            bool placed = !string.IsNullOrWhiteSpace(saved.CountryCode);
+            list.Add(new RandomCandidate("lib:" + saved.Id, m.Name, string.IsNullOrWhiteSpace(m.Language) ? saved.Language : m.Language,
+                placed ? saved.CountryCode : m.CountryCode, placed ? saved.Country : m.Country, () => saved));
         }
         foreach (var s in mine)
-            if (!used.Contains(s.Id) && Fits(null, s, s.Name)) list.Add(new RandomCandidate("lib:" + s.Id, s.CountryCode, s.Country, () => s));
+            if (!used.Contains(s.Id)) list.Add(Mine(s));
+        if (RandomUndisclosed)
+            foreach (var m in _app.StationMap.Undisclosed)
+                if (m.DirectoryId is not { } id || !byDirectoryId.ContainsKey(id.Trim())) // (one of yours is there already)
+                    list.Add(Listed(m, undisclosed: true));
         return list;
     }
 
-    /// <summary>The candidates from the countries ticked (all of them, with none ticked).</summary>
+    /// <summary>The candidates its filters leave. Your saved stations go by their stars alone.</summary>
     private List<RandomCandidate> RandomPool(RandomSource from, int stars)
     {
         var all = RandomCandidates(from, stars);
-        if (RandomCountries.Count == 0) return all;
-        var chosen = new HashSet<string>(RandomCountries, StringComparer.OrdinalIgnoreCase);
-        return all.Where(c => c.CountryCode is { Length: > 0 } code && chosen.Contains(code.Trim())).ToList();
+        return from == RandomSource.World ? RandomFilters.Filter(all) : all;
     }
+
+    /// <summary>The world's stations as the random key picks from them, before its filters.</summary>
+    public IReadOnlyList<IFilterStation> RandomWorld() => RandomCandidates(RandomSource.World, 0);
 
     /// <summary>
     /// The random key: plays a station picked at random from your saved stations (with enough stars) or from every
-    /// station in the world (those the map's filters leave, if it goes by them), from the countries ticked for it (or from all of
-    /// them), and not one it played already until
-    /// it has been round them all. Next and previous then carry on through the band if the station is in it, or through
-    /// your saved stations (the ones with enough stars). The first time it picks from the world, it gets the world map's
-    /// stations first, saying so with <paramref name="note"/>. Returns why nothing played, or null.
+    /// station in the world (those its filters leave), and not one it played already until it has been round them all.
+    /// Next and previous then carry on through the band if the station is in it, or through your saved stations (the ones
+    /// with enough stars). The first time it picks from the world, it gets the world map's stations first, saying so with
+    /// <paramref name="note"/>. Returns why nothing played, or null.
     /// </summary>
     /// <param name="top">Picks one of your three-star stations this time, whatever the key picks from (the key was held).</param>
     public async Task<string?> PlayRandomAsync(Action<string>? note = null, bool top = false)
@@ -1061,22 +1077,15 @@ public sealed class WidgetViewModel : ObservableObject
                 if (!await LoadWorldAsync())
                     return "Couldn't get the world's stations. Check the internet connection, or right-click the key to pick from your saved stations.";
             }
-            // Held, it picks from all of them, whatever the countries
-            var pool = top ? RandomCandidates(from, stars) : RandomPool(from, stars);
+            // (it doesn't wait for a download: until that's here, it picks from the map's)
+            if (from == RandomSource.World && RandomUndisclosed) await LoadUndisclosedAsync(wait: false);
+            var pool = RandomPool(from, stars);
             if (pool.Count == 0)
-                return _app.Library.Stations.Count == 0 && from == RandomSource.Saved
+                return from == RandomSource.World
+                    ? "The random button's filters leave no stations to pick from. Right-click the button and press Filter edit to change them."
+                    : stars == 0 || _app.Library.Stations.Count == 0
                     ? "You haven't saved any stations yet to pick from. Press the radio symbol to save the one that's playing, or right-click this key to pick from every station in the world."
-                    : stars > 0 && RandomCandidates(from, stars).Count == 0
-                    ? $"None of your saved stations have {(stars == StarScale.Most ? "3 stars" : stars == 1 ? "a star" : $"{stars} stars or more")} yet. Click the stars on the radio to rate the one that's playing."
-                    : from == RandomSource.World && RandomIsFiltered
-                    ? RandomCandidates(from, stars).Count == 0
-                        ? "The world map's filters leave no stations to pick from. Right-click the key to stop applying them."
-                        : "None of the stations the world map's filters leave are from the countries ticked for it. Right-click the key to choose others."
-                    : from == RandomSource.World
-                    ? "None of the world's stations are from the countries ticked for it. Right-click the key to choose others."
-                    : stars > 0
-                    ? "None of your saved stations with those stars are from the countries ticked for it. Right-click the key to choose others."
-                    : "None of your saved stations are from the countries ticked for it. Right-click the key to choose others, or to pick from every station in the world.";
+                    : $"None of your saved stations have {(stars == StarScale.Most ? "3 stars" : stars == 1 ? "a star" : $"{stars} stars or more")} yet. Click the stars on the radio to rate the one that's playing.";
             // The one playing isn't picked again, if there's another
             string? playing = Player.CurrentStation is not { } now ? null
                 : _app.Library.IsInLibrary(now) ? "lib:" + now.Id
@@ -1114,64 +1123,23 @@ public sealed class WidgetViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The countries of the stations it picks from (saved ones, or the world's), for the random key's window, with how many
-    /// stations each has, ticked if it picks from them. One ticked that has no stations any more is there too, so it
-    /// can be unticked.
+    /// How many stations the random key picks from now, and how many there are before its filters. And how many of those it picks
+    /// from are the ones without an exact location.
     /// </summary>
-    public List<RandomCountry> RandomCountryChoices()
-    {
-        var chosen = new HashSet<string>(RandomCountries, StringComparer.OrdinalIgnoreCase);
-        var counts = RandomCandidates(RandomFrom, RandomStars)
-            .Where(c => !string.IsNullOrWhiteSpace(c.CountryCode))
-            .GroupBy(c => c.CountryCode!.Trim().ToUpperInvariant())
-            .ToDictionary(g => g.Key, g => (Count: g.Count(), Name: g.First().Country));
-        foreach (var code in chosen)
-            counts.TryAdd(code.ToUpperInvariant(), (0, null));
-        return counts
-            .Select(c => new RandomCountry(c.Key, CountryName(c.Key, c.Value.Name), c.Value.Count, chosen.Contains(c.Key)))
-            .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-    }
-
-    /// <summary>"United Kingdom" for GB, rather than the directory's long names; the station's own name for a code Windows doesn't know.</summary>
-    private static string CountryName(string code, string? fallback)
-    {
-        string name = Regions.CountryName(code);
-        return name != code || string.IsNullOrWhiteSpace(fallback) ? name : fallback!.Trim();
-    }
-
-    /// <summary>The random key picks from every country again.</summary>
-    public void RandomFromEveryCountry()
-    {
-        if (RandomCountries.Count == 0) return;
-        RandomCountries.Clear();
-        RandomChoicesChanged();
-    }
-
-    /// <summary>Ticks or unticks a country for the random key (with none ticked, it picks from every country).</summary>
-    public void SetRandomCountry(string code, bool chosen)
-    {
-        RandomCountries.RemoveAll(c => c.Equals(code, StringComparison.OrdinalIgnoreCase));
-        if (chosen) RandomCountries.Add(code.ToUpperInvariant());
-        RandomChoicesChanged();
-    }
-
-    /// <summary>How many stations the random key picks from now, and how many there are before the countries.</summary>
-    public (int From, int All) RandomReach
+    public (int From, int All, int Undisclosed) RandomReach
     {
         get
         {
             var all = RandomCandidates(RandomFrom, RandomStars);
-            if (RandomCountries.Count == 0) return (all.Count, all.Count);
-            var chosen = new HashSet<string>(RandomCountries, StringComparer.OrdinalIgnoreCase);
-            return (all.Count(c => c.CountryCode is { Length: > 0 } code && chosen.Contains(code.Trim())), all.Count);
+            var left = RandomFrom == RandomSource.World ? RandomFilters.Filter(all) : all;
+            return (left.Count, all.Count, left.Count(c => c.Undisclosed));
         }
     }
 
     /// <summary>How many saved stations have at least so many stars (0: any).</summary>
     public int SavedWithStars(int stars) => _app.Library.Stations.Count(s => !s.IsLocal && (stars == 0 || s.Rating >= stars));
 
-    /// <summary>How many saved stations there are, and how many stations the world has (0 until its list is here).</summary>
+    /// <summary>How many saved stations there are, and how many the world map has with yours (0 until its list is here).</summary>
     public (int Saved, int World) RandomSourceSizes
     {
         get
@@ -1196,7 +1164,7 @@ public sealed class WidgetViewModel : ObservableObject
     /// and France" or "Random: Saved stations (2 stars and up)". (Its window tells of holding the key, and of R.)
     /// </summary>
     public string RandomToolTip =>
-        $"Random: {RandomWords.From(RandomFrom == RandomSource.World, RandomStars, RandomCountries.Select(c => CountryName(c.ToUpperInvariant(), null)), RandomLanguages, RandomIsFiltered && _app.MapFilters.IsMatching)}\nRight click for menu.";
+        $"Random: {RandomWords.From(RandomFrom == RandomSource.World, RandomStars, RandomFilters.CountryNames, RandomFilters.Names, RandomFilters.IsMatching)}\nRight click for menu.";
 
     /// <summary>The volume bars' tooltip: a double-click mutes the radio, and while it's muted, a click unmutes it.</summary>
     public string VolumeToolTip => Player.IsMuted ? "Click to unmute" : "Volume\nDouble click to mute";

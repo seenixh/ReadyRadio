@@ -49,7 +49,7 @@
                                 CornerRadius="13" Padding="12,4">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE71C;" FontFamily="{StaticResource IconFont}" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding FiltersText}" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="Filter edit" VerticalAlignment="Center" />
                                 <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="8" Margin="7,1,0,0" VerticalAlignment="Center" />
                             </StackPanel>
                         </Border>
@@ -79,6 +79,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -98,7 +99,7 @@
                              IsChecked="{Binding ShowsDirectory}" Margin="0,0,6,0"
                              ToolTip="Show every station in the Radio Browser directory that has a location (downloaded once, then kept for a week)" />
                 <Button x:Name="FiltersButton" Style="{StaticResource FiltersChip}" Click="Filters_Click" Margin="0,0,6,0"
-                        ToolTip="Show only the stations in some languages, or leave some out by their name" AutomationProperties.Name="Filters on the map" />
+                        ToolTip="Choose which stations the map shows, by language, title or country" AutomationProperties.Name="Filter edit" />
             </StackPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource SoftButton}" Tag="&#xE72C;" Content="Update list" Margin="8,0,0,0"
                     Command="{Binding RefreshCommand}"
@@ -118,8 +119,12 @@
             </Grid>
         </DockPanel>
 
+        <!-- The filters that are on -->
+        <TextBlock Grid.Row="2" Text="{Binding FiltersWords}" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                   Margin="2,0,0,6" Visibility="{Binding FiltersOn, Converter={StaticResource BoolToVis}}" />
+
         <!-- The map -->
-        <Border x:Name="MapFrame" Grid.Row="2" Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
+        <Border x:Name="MapFrame" Grid.Row="3" Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
             <Grid>
                 <controls:WorldMap x:Name="Map" Stations="{Binding Stations}"
                                    Ink="{DynamicResource TextFillColorPrimaryBrush}" Accent="{DynamicResource AccentFillColorDefaultBrush}" />
@@ -181,7 +186,6 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Grid.Resources>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource LegendText}">
@@ -194,20 +198,17 @@
                             <Ellipse Width="10" Height="10" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
                             <TextBlock Text="Your saved stations, where they are" />
 
-                            <Ellipse Grid.Row="1" Width="10" Height="10" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="2" />
-                            <TextBlock Grid.Row="1" Text="Saved stations the directory has no place for, in the middle of their country" />
+                            <Ellipse Grid.Row="1" Width="10" Height="10" Fill="#2BB3A4" />
+                            <TextBlock Grid.Row="1" Text="Other stations from the directory (with Every station)" />
 
-                            <Ellipse Grid.Row="2" Width="10" Height="10" Fill="#2BB3A4" />
-                            <TextBlock Grid.Row="2" Text="Other stations from the directory (with Every station)" />
-
-                            <Grid Grid.Row="3" Width="20" Height="20">
+                            <Grid Grid.Row="2" Width="20" Height="20">
                                 <Ellipse Width="20" Height="20" Fill="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0.28" />
                                 <Ellipse Width="15" Height="15" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="1.6" />
                                 <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
                             </Grid>
-                            <TextBlock Grid.Row="3" Text="Playing now (click it again to stop)" />
+                            <TextBlock Grid.Row="2" Text="Playing now (click it again to stop)" />
 
-                            <Grid Grid.Row="4" Width="18" Height="18">
+                            <Grid Grid.Row="3" Width="18" Height="18">
                                 <Grid Visibility="{Binding MarkWithLine, Converter={StaticResource BoolToVis}}">
                                     <Ellipse Width="10" Height="10" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
                                     <Line X1="3" Y1="15" X2="15" Y2="3" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="2"
@@ -215,7 +216,7 @@
                                 </Grid>
                                 <Ellipse Width="10" Height="10" Fill="#9775F2" Visibility="{Binding MarkWithColor, Converter={StaticResource BoolToVis}}" />
                             </Grid>
-                            <TextBlock Grid.Row="4" Text="Clicked before" />
+                            <TextBlock Grid.Row="3" Text="Clicked before" />
                         </Grid>
 
                         <!-- Marking the dots clicked -->

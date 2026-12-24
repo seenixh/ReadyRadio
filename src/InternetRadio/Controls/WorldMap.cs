@@ -87,7 +87,7 @@ public sealed class WorldMap : FrameworkElement
     private readonly Dictionary<string, FormattedText> _labelText = new();
 
     // The stations, laid out once per list: what each dot looks like, where it goes when its spot is shared, and the
-    // order they're drawn in (directory, then country-only, then yours; the best of a shared spot on top)
+    // order they're drawn in (directory, then yours; the best of a shared spot on top)
     private byte[] _kind = Array.Empty<byte>();
     private float[] _fanX = Array.Empty<float>(), _fanY = Array.Empty<float>();
     private Dictionary<MapStation, int>? _index; // made when a list is framed
@@ -98,16 +98,14 @@ public sealed class WorldMap : FrameworkElement
     /// <summary>Which stations were clicked before (see <see cref="Marks"/>).</summary>
     private bool[] _marked = Array.Empty<bool>();
     private bool _markColor;
-    /// <summary>How many stations sit on each country's label point (place not known), by country code.</summary>
-    private Dictionary<string, int> _onCountry = new(StringComparer.OrdinalIgnoreCase);
-    private const byte DirectoryDot = 0, CountryDot = 1, LibraryDot = 2;
+    private const byte DirectoryDot = 0, LibraryDot = 1;
     /// <summary>Added to a dot's kind for its clicked-before picture.</summary>
-    private const int Marked = 3;
+    private const int Marked = 2;
 
     // The dot bitmap and the dot pictures stamped into it
     private WriteableBitmap? _bitmap;
     private double _deviceScale = 1;
-    private readonly Sprite?[] _sprites = new Sprite?[6];
+    private readonly Sprite?[] _sprites = new Sprite?[4];
     private double _spriteRadius = -1;
     private Palette? _spritePalette;
     private bool? _spriteMarkColor;
@@ -386,7 +384,6 @@ public sealed class WorldMap : FrameworkElement
         _sy = new float[n];
         _rank = new int[n];
         Array.Fill(_sx, float.NaN);
-        _onCountry = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         // Stations at exactly the same spot fan out around it: the best of them (yours, then the most voted) in the
         // middle, the rest on a sunflower spiral
@@ -395,9 +392,7 @@ public sealed class WorldMap : FrameworkElement
         for (int i = 0; i < n; i++)
         {
             var s = list[i];
-            _kind[i] = s.Approximate ? CountryDot : s.InLibrary ? LibraryDot : DirectoryDot;
-            if (s.Approximate && !string.IsNullOrEmpty(s.CountryCode))
-                _onCountry[s.CountryCode] = _onCountry.GetValueOrDefault(s.CountryCode) + 1;
+            _kind[i] = s.InLibrary ? LibraryDot : DirectoryDot;
             var key = ((long)Math.Round(s.Position.X * 1e5), (long)Math.Round(s.Position.Y * 1e5));
             if (!spots.TryGetValue(key, out var members)) spots[key] = members = new List<int>(1);
             members.Add(i);
@@ -423,7 +418,7 @@ public sealed class WorldMap : FrameworkElement
             }
         }
 
-        // Drawn last is on top: directory, country-only, yours; within a shared spot the middle one last
+        // Drawn last is on top: directory, yours; within a shared spot the middle one last
         _order = Enumerable.Range(0, n).OrderBy(i => _kind[i]).ThenByDescending(i => place[i]).ToArray();
         for (int k = 0; k < _order.Length; k++) _rank[_order[k]] = k;
 
@@ -517,11 +512,7 @@ public sealed class WorldMap : FrameworkElement
             if (text.Width + 20 > width) continue;
             var at = ToScreen(country.Label);
             if (at.X < -100 || at.Y < -20 || at.X > ActualWidth + 100 || at.Y > ActualHeight + 20) continue;
-            // Stations whose place isn't known sit on the label point: put the name under them
-            double below = _onCountry.TryGetValue(country.Code, out int n)
-                ? SpreadStep * _scale * Math.Sqrt(n - 1) + _dotRadius + 4 + text.Height / 2
-                : 0;
-            dc.DrawText(text, new Point(at.X - text.Width / 2, at.Y - text.Height / 2 + below));
+            dc.DrawText(text, new Point(at.X - text.Width / 2, at.Y - text.Height / 2));
         }
     }
 
@@ -600,23 +591,20 @@ public sealed class WorldMap : FrameworkElement
             _spritePalette = _palette;
             _spriteMarkColor = _markColor;
             var p = _palette;
-            double edge = Math.Max(0.8, _deviceScale * 0.7), ring = Math.Max(1.3, radius * 0.36);
+            double edge = Math.Max(0.8, _deviceScale * 0.7);
             _sprites[DirectoryDot] = Sprite.Dot(radius, p.DirectoryColor, p.EdgeColor, edge);
             _sprites[LibraryDot] = Sprite.Dot(radius, p.MineColor, p.EdgeColor, edge);
-            _sprites[CountryDot] = Sprite.Dot(radius, p.RingFill, p.MineColor, ring);
             // Clicked before: another color, or the same dot with a line through it
             if (_markColor)
             {
                 _sprites[Marked + DirectoryDot] = Sprite.Dot(radius, p.MarkColor, p.EdgeColor, edge);
                 _sprites[Marked + LibraryDot] = Sprite.Dot(radius, p.MarkColor, p.EdgeColor, edge);
-                _sprites[Marked + CountryDot] = Sprite.Dot(radius, p.RingFill, p.MarkColor, ring);
             }
             else
             {
                 double line = Math.Max(1.3, radius * 0.36);
                 _sprites[Marked + DirectoryDot] = Sprite.Dot(radius, p.DirectoryColor, p.EdgeColor, edge, p.SlashColor, p.EdgeColor, line);
                 _sprites[Marked + LibraryDot] = Sprite.Dot(radius, p.MineColor, p.EdgeColor, edge, p.SlashColor, p.EdgeColor, line);
-                _sprites[Marked + CountryDot] = Sprite.Dot(radius, p.RingFill, p.MineColor, ring, p.SlashColor, p.EdgeColor, line);
             }
         }
 
@@ -736,8 +724,7 @@ public sealed class WorldMap : FrameworkElement
         {
             (Line(s.Name, 13, Brushes.White, FontWeights.SemiBold, 2), 0),
         };
-        string place = s.Approximate ? $"Somewhere in {s.Country}" : s.Place;
-        if (!string.IsNullOrEmpty(place)) rows.Add((Line(place, 11.5, _palette.CardSecondary, FontWeights.Normal), 1));
+        if (!string.IsNullOrEmpty(s.Place)) rows.Add((Line(s.Place, 11.5, _palette.CardSecondary, FontWeights.Normal), 1));
         if (!string.IsNullOrEmpty(s.Details)) rows.Add((Line(s.Details, 11, _palette.CardTertiary, FontWeights.Normal), 1));
 
         string? song = _song?.Status switch
@@ -1041,7 +1028,7 @@ public sealed class WorldMap : FrameworkElement
         public required Brush Ocean, Land, Border, Grid, Label, PlayingGlow;
         public required Brush CardBackground, CardShadow, CardSecondary, CardTertiary, CardSong, CardHint;
         public required Pen PlayingRing, HoverRing, CardEdge;
-        public required Color MineColor, DirectoryColor, EdgeColor, RingFill;
+        public required Color MineColor, DirectoryColor, EdgeColor;
         /// <summary>A station clicked before: its dot's color, or the line through it.</summary>
         public required Color MarkColor, SlashColor;
 
@@ -1075,7 +1062,6 @@ public sealed class WorldMap : FrameworkElement
                 MineColor = accent,
                 DirectoryColor = directory,
                 EdgeColor = dark ? Color.FromArgb(0xC8, 0x08, 0x0C, 0x10) : Color.FromArgb(0xF0, 0xFF, 0xFF, 0xFF),
-                RingFill = A(ocean, 0x90),
                 MarkColor = dark ? Color.FromRgb(0xA7, 0x8B, 0xFA) : Color.FromRgb(0x7C, 0x3A, 0xED),
                 SlashColor = dark ? Colors.White : Color.FromRgb(0x1B, 0x1F, 0x24),
             };

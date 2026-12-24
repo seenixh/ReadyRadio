@@ -303,6 +303,14 @@ public sealed class RadioBrowserClient
         GetAsync<List<RbStation>>("/json/stations/search?hidebroken=true&has_geo_info=true&limit=100000",
             TimeSpan.FromMinutes(4), ct);
 
+    /// <summary>
+    /// Every working station that the directory doesn't know the exact location of (about 45,000), for the random key. The
+    /// answer is around 53 MB; a compact copy of it is kept on disk as well.
+    /// </summary>
+    public Task<List<RbStation>> GetUnlocatedStationsAsync(CancellationToken ct = default) =>
+        GetAsync<List<RbStation>>("/json/stations/search?hidebroken=true&has_geo_info=false&limit=100000",
+            TimeSpan.FromMinutes(8), ct);
+
     public async Task CountClickAsync(string stationUuid)
     {
         try

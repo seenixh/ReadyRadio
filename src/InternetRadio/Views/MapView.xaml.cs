@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using InternetRadio.Services;
 using InternetRadio.ViewModels;
 
@@ -36,7 +37,7 @@ public partial class MapView : UserControl
     private void Vm_FrameRequested(object? sender, IReadOnlyList<MapStation> stations) => Map.Show(stations);
 
     // The filters, under their button
-    private MapFilterPicker? _filters;
+    private FilterPicker? _filters;
     private long _filtersClosed;
 
     private void Vm_AllChanged(object? sender, EventArgs e) => _filters?.Reload();
@@ -45,8 +46,15 @@ public partial class MapView : UserControl
     {
         // (the press that closed it was on the button itself: that's what it was for)
         if (_vm is not { } vm || _filters != null || Environment.TickCount64 - _filtersClosed < 500) return;
-        (var popup, _filters) = MapFilterPicker.Open(FiltersButton, () => vm.All, themed: true,
-            (size, button, shadow) => [new Point(-shadow, button.Height + 4 - shadow), new Point(-shadow, -size.Height - 4 + shadow)]);
+        (var popup, _filters) = FilterPicker.Open(FiltersButton, () => vm.All, themed: true, WidgetPlacement.RoomBy(FiltersButton),
+            (size, button, shadow) =>
+            {
+                Point under = new(-shadow, button.Height + 4 - shadow), over = new(-shadow, -size.Height - 4 + shadow);
+                // Under the button, unless it would reach over the taskbar there and has more room over it
+                var room = WidgetPlacement.RoomAround(FiltersButton);
+                double height = (size.Height - 2 * shadow) / VisualTreeHelper.GetDpi(FiltersButton).DpiScaleY + 4;
+                return height > room.Under && room.Over > room.Under ? [over, under] : [under, over];
+            });
         popup.Closed += (_, _) =>
         {
             _filters = null;

@@ -131,6 +131,7 @@ public sealed class SettingsService
             Current.RandomFromWorld = false;
             Current.RandomStars = StarScale.Most;
         }
+        Current.SettleFilters();
     }
 
     /// <summary>Debounced save.</summary>

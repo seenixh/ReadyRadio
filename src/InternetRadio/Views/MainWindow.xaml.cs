@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         _vm = vm;
         DataContext = vm;
         RestoreSavedBounds();
+        SizeChanged += (_, _) => FitSidebar();
         vm.Player.PropertyChanged += OnPlayerChanged;
         vm.Recorder.PropertyChanged += OnRecorderChanged;
         UpdateStateDot();
@@ -43,6 +44,13 @@ public partial class MainWindow : Window
     }
 
     // ------------------------------------------------------------------ window state
+
+    /// <summary>In a low window the sidebar's rows sit closer, to leave room for the lists under them.</summary>
+    private void FitSidebar()
+    {
+        var padding = new Thickness(10, ActualHeight < 700 ? 6 : 8, 10, ActualHeight < 700 ? 6 : 8);
+        if (!padding.Equals(Resources["SideRowPadding"])) Resources["SideRowPadding"] = padding;
+    }
 
     private void RestoreSavedBounds()
     {

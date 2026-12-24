@@ -20,16 +20,16 @@ public class RandomWordsTests
         Assert.Equal(words, RandomWords.From(world: true, 0, Each(countries), []));
 
     [Theory]
-    [InlineData(0, "", "Saved stations (any)")]
-    [InlineData(1, "", "Saved stations (1 star and up)")]
-    [InlineData(3, "", "Saved stations (3 stars only)")]
-    [InlineData(2, "France,Canada", "Saved stations (2 stars and up) in Canada and France")]
-    public void Saved_stations(int stars, string countries, string words) =>
-        Assert.Equal(words, RandomWords.From(world: false, stars, Each(countries), []));
+    [InlineData(0, "Saved stations (any)")]
+    [InlineData(1, "Saved stations (1 star and up)")]
+    [InlineData(2, "Saved stations (2 stars and up)")]
+    [InlineData(3, "Saved stations (3 stars only)")]
+    public void Saved_stations(int stars, string words) =>
+        Assert.Equal(words, RandomWords.From(world: false, stars, [], []));
 
     [Fact]
     public void Saved_stations_are_never_filtered() =>
-        Assert.Equal("Saved stations (any)", RandomWords.From(world: false, 0, [], ["Spanish"], matching: true));
+        Assert.Equal("Saved stations (any)", RandomWords.From(world: false, 0, ["Canada"], ["Spanish"], matching: true));
 
     [Theory]
     [InlineData("", "", "Worldwide stations, title filter on")]
