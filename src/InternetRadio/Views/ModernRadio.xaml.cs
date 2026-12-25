@@ -1150,11 +1150,13 @@ public partial class ModernRadio : Window, IRadioWidget
         }
     }
 
+    /// <summary>A double-click opens the full-screen visualizer, or on the forecast, the weather service's page for the area.</summary>
     private void Screen_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2)
         {
-            App.Instance.ShowVisualizer();
+            if (sender == Picture && ForecastCard.IsVisible) Shell.Open(App.Instance.WeatherReport.WebPage);
+            else App.Instance.ShowVisualizer();
             e.Handled = true;
         }
     }

@@ -4,10 +4,13 @@ namespace InternetRadio.Models;
 public sealed class FilterSet
 {
     /// <summary>
-    /// Only the stations in these languages, such as "Spanish" (and StationLanguages.NotListed for those that name none).
-    /// Empty: every language.
+    /// Only the stations in these languages, such as "Spanish" (and for the random button, StationLanguages.NotListed for those
+    /// that name none). Empty: every language.
     /// </summary>
     public List<string>? Languages { get; set; }
+
+    /// <summary>For the random button, without any languages: the stations that name none are left out.</summary>
+    public bool UnlistedOut { get; set; }
 
     /// <summary>The languages leave out stations with a name in another language too, whatever the directory says they speak.</summary>
     public bool Strict { get; set; }
@@ -27,6 +30,7 @@ public sealed class FilterSet
     public FilterSet Copy() => new()
     {
         Languages = Languages?.ToList(),
+        UnlistedOut = UnlistedOut,
         Strict = Strict,
         Title = Title,
         TitleOn = TitleOn,

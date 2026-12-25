@@ -111,6 +111,7 @@ public static class RadioPresets
     {
         CloseNote();
         var picker = new RandomPicker(vm);
+        picker.Fit(WidgetPlacement.RoomBy(key));
         var popup = Over(key, Shadowed(picker), staysOpen: false);
         picker.CloseRequested += (_, _) => popup.IsOpen = false;
         picker.FiltersRequested += (_, _) =>
@@ -128,12 +129,13 @@ public static class RadioPresets
     }
 
     /// <summary>
-    /// The random key's filters, in place of its window they were opened from. Their × and Esc go back to it; a click anywhere
+    /// The random key's filters, in place of its window they were opened from. Their arrow and Esc go back to it; a click anywhere
     /// else closes them, as it closes any of these.
     /// </summary>
     private static void OpenRandomFilters(FrameworkElement key, WidgetViewModel vm)
     {
         var picker = new FilterPicker(FilterFor.Random);
+        picker.GoesBack("Back to the random button's menu");
         picker.Fit(WidgetPlacement.RoomBy(key));
         var popup = Over(key, Shadowed(picker), staysOpen: false);
         picker.CloseRequested += (_, _) =>

@@ -62,7 +62,6 @@ public sealed class FilterChoice(string id, string name, int count, bool isChose
 /// <summary>What the filters do with some stations (see <see cref="StationFilters.Count"/>).</summary>
 /// <param name="All">How many stations there are.</param>
 /// <param name="Shown">How many the filters leave.</param>
-/// <param name="Every">How many they'd leave with no language ticked.</param>
 /// <param name="Unlisted">
 /// How many that name no language are left when they're included: the strict filter and the title filter go for them as well.
 /// </param>
@@ -70,15 +69,16 @@ public sealed class FilterChoice(string id, string name, int count, bool isChose
 /// <param name="ByTitle">How many more the station title filter leaves out.</param>
 /// <param name="Languages">Their languages by name, and any that's ticked but none of them broadcast in.</param>
 /// <param name="Countries">Their countries by name, and any that's ticked but none of them are from.</param>
-public sealed record FilterCounts(int All, int Shown, int Every, int Unlisted, int ByStrict, int ByTitle,
+public sealed record FilterCounts(int All, int Shown, int Unlisted, int ByStrict, int ByTitle,
     List<FilterChoice> Languages, List<FilterChoice> Countries);
 
 /// <summary>
 /// The filters of the world maps, or of the random button (see <see cref="FiltersService"/>): which stations they leave.
 /// With any languages ticked, only the stations that broadcast in one of them, and the strict filter leaves out the ones with
-/// a name in another language as well. The stations that name no language can be put in with them. The station title filter
-/// leaves out the ones whose name has one of its keywords, in any language, or leaves only those, reversed. With any countries
-/// ticked, only the stations from one of them. With none of these, every station.
+/// a name in another language as well. For the random button, the stations that name no language can be put in with them, or
+/// with no language ticked, left out. The station title filter leaves out the ones whose name has one of its keywords, in any
+/// language, or leaves only those, reversed. With any countries ticked, only the stations from one of them. With none of these,
+/// every station.
 /// </summary>
 /// <param name="current">The set it goes by, in the settings as they are now.</param>
 /// <param name="save">Keeps a change.</param>
@@ -104,7 +104,7 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
     private List<string> Places => current().Countries ??= new();
 
     /// <summary>Some stations are left out.</summary>
-    public bool IsOn => HasLanguages || IsMatching || HasCountries;
+    public bool IsOn => HasLanguages || !HasUnlisted || IsMatching || HasCountries;
 
     // ------------------------------------------------------------------ languages
 
@@ -112,15 +112,23 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
     public bool HasLanguages => Chosen.Exists(n => n != NotListed);
 
     /// <summary>
-    /// The stations that name no language are put in with the languages ticked. Without any, every station is there, these
-    /// too, and there is nothing to put them in with: it stays off.
+    /// The stations that name no language are in. Without any language ticked they are, with every other station, unless the
+    /// random button's filters leave them out. Ticking the first language leaves them out, and they can be put in with it; with
+    /// the last one unticked, they're in again. (The maps' filters have no choice for it.)
     /// </summary>
     public bool HasUnlisted
     {
-        get => HasLanguages && IsChosen(NotListed);
+        get => HasLanguages ? IsChosen(NotListed) : !current().UnlistedOut;
         set
         {
-            if (HasLanguages) Set(NotListed, value);
+            if (value == HasUnlisted) return;
+            if (HasLanguages)
+            {
+                Set(NotListed, value);
+                return;
+            }
+            current().UnlistedOut = !value;
+            Keep();
         }
     }
 
@@ -133,11 +141,13 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
     public void Set(string name, bool chosen)
     {
         if (chosen == IsChosen(name)) return;
+        bool had = HasLanguages;
         // (the stations that name none go with the languages: they were put in with the ones before, if any)
-        if (!HasLanguages) Chosen.Clear();
+        if (!had) Chosen.Clear();
         if (chosen) Chosen.Add(name);
         else Chosen.RemoveAll(n => n == name);
         if (!HasLanguages) Chosen.Clear();
+        if (had != HasLanguages) current().UnlistedOut = false;
         Keep();
     }
 
@@ -273,12 +283,13 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
     public Func<IFilterStation, bool> Shows()
     {
         var chosen = Names;
-        bool some = HasLanguages, strict = IsStrict;
+        bool some = HasLanguages, strict = IsStrict, unlistedOut = !some && !HasUnlisted;
         var from = HasCountries ? new HashSet<string>(Places, StringComparer.OrdinalIgnoreCase) : null;
         var leavesOut = TitleLeavesOut();
         return s =>
             (from == null || s.CountryCode is { } code && from.Contains(code.Trim())) &&
             (!some || StationLanguages.Fits(s.Languages, chosen) && !(strict && NameLanguages.IsOther(s.Name, chosen))) &&
+            !(unlistedOut && s.Languages.Count == 0) &&
             !leavesOut(s.Name);
     }
 
@@ -292,13 +303,13 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
     public FilterCounts Count(IEnumerable<IFilterStation> stations)
     {
         var chosen = Names;
-        bool some = HasLanguages, strict = IsStrict, unlistedOut = some && !HasUnlisted;
+        bool some = HasLanguages, strict = IsStrict, unlistedOut = !HasUnlisted;
         var from = HasCountries ? new HashSet<string>(Places, StringComparer.OrdinalIgnoreCase) : null;
         var leavesOut = TitleLeavesOut();
         var languages = new Dictionary<string, int>();
         var alone = new Dictionary<string, HashSet<string>>();
         var countries = new Dictionary<string, (int Count, string? Name)>(StringComparer.OrdinalIgnoreCase);
-        int all = 0, shown = 0, every = 0, unlisted = 0, byStrict = 0, byTitle = 0;
+        int all = 0, shown = 0, unlisted = 0, byStrict = 0, byTitle = 0;
         foreach (var s in stations)
         {
             all++;
@@ -311,7 +322,7 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
                 bool counts = isThere && !isLeftOut && !(strict && NameLanguages.IsOther(s.Name, alone[name]));
                 languages[name] = languages.GetValueOrDefault(name) + (counts ? 1 : 0);
             }
-            bool fits = !some || StationLanguages.Fits(spoken, chosen);
+            bool fits = some ? StationLanguages.Fits(spoken, chosen) : spoken.Count > 0 || !unlistedOut;
             bool isOther = some && strict && NameLanguages.IsOther(s.Name, chosen);
             bool isLeft = fits && !isOther && !isLeftOut;
             if (code.Length > 0)
@@ -321,7 +332,6 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
             }
             if (!isThere) continue;
             if (isLeft) shown++;
-            if (!isLeftOut) every++;
             if (spoken.Count > 0 && !fits) continue;
             // One that names no language isn't among those the other two leave out, unless it's put in
             bool isOut = spoken.Count == 0 && unlistedOut;
@@ -332,7 +342,7 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
         foreach (var name in Chosen)
             if (name != NotListed) languages.TryAdd(name, 0);
         foreach (var code in Places) countries.TryAdd(code, (0, null));
-        return new FilterCounts(all, shown, every, unlisted, byStrict, byTitle,
+        return new FilterCounts(all, shown, unlisted, byStrict, byTitle,
             Sorted(languages.Select(l => new FilterChoice(l.Key, l.Key, l.Value, IsChosen(l.Key)))),
             Sorted(countries.Select(c => new FilterChoice(c.Key.ToUpperInvariant(), NameOf(c.Key.ToUpperInvariant(), c.Value.Name), c.Value.Count, IsFrom(c.Key)))));
     }
@@ -370,7 +380,8 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
             var parts = new List<string>();
             if (HasLanguages)
                 parts.Add(RandomWords.Some(Chosen.Where(n => n != NotListed).Order(StringComparer.CurrentCultureIgnoreCase).ToList()) +
-                          (IsStrict ? " (strict)" : "") + (HasUnlisted ? ", not listed" : ""));
+                          (IsStrict ? " (strict)" : "") + (HasUnlisted ? ", with undefined stations" : ""));
+            else if (!HasUnlisted) parts.Add("no undefined stations");
             if (IsMatching)
             {
                 string typed = string.Join(' ', MatchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -387,13 +398,12 @@ public sealed class StationFilters(Func<FilterSet> current, Action save, Func<st
         get
         {
             var names = Chosen.Where(n => n != NotListed).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
-            if (names.Count > 0 && IsChosen(NotListed)) names.Add("not listed");
             return names.Count switch
             {
                 0 => "",
                 1 => names[0],
                 2 => $"{names[0]} and {names[1]}",
-                _ => IsChosen(NotListed) ? $"{names.Count - 1} languages and not listed" : $"{names.Count} languages",
+                _ => $"{names.Count} languages",
             };
         }
     }

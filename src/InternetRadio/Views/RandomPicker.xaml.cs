@@ -51,6 +51,9 @@ public partial class RandomPicker : UserControl
     public event EventHandler? PlayRequested;
     public event EventHandler? FiltersRequested;
 
+    /// <summary>As high as its filters' window with this room, which comes in its place. With less than it needs, it scrolls.</summary>
+    public void Fit(double room) => Height = FilterPicker.HeightIn(room);
+
     private void Refresh()
     {
         var from = _vm.RandomFrom;
@@ -81,7 +84,8 @@ public partial class RandomPicker : UserControl
         bool filtered = _vm.RandomIsFiltered;
         FiltersPart.Visibility = from == RandomSource.World ? Visibility.Visible : Visibility.Collapsed;
         FiltersButton.Tag = filtered ? "On" : null;
-        FiltersWords.Text = App.Instance.Filters.Random.Words;
+        string words = App.Instance.Filters.Random.Words;
+        FiltersWords.Text = char.ToUpper(words[0]) + words[1..];
         var (some, all, without) = _loadingWorld ? (0, 0, 0) : _vm.RandomReach;
         WorldDetail.Text = _loadingWorld ? "Getting them…"
             : filtered && everywhere > 0 ? $"{some - without:N0} of {everywhere:N0} stations"

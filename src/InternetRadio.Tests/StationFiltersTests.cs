@@ -37,7 +37,8 @@ public class StationFiltersTests
         Assert.False(_filters.IsOn);
         Assert.Same(World, _filters.Filter(World));
         var counts = _filters.Count(World);
-        Assert.Equal((8, 8, 8), (counts.All, counts.Shown, counts.Every));
+        Assert.Equal((8, 8, 2), (counts.All, counts.Shown, counts.Unlisted));
+        Assert.True(_filters.HasUnlisted);
         Assert.Equal("English 5, French 2", Counts(counts.Languages));
         Assert.Equal("Austria 1, Canada 2, France 1, Kosovo 1, United States 2", Counts(counts.Countries));
         Assert.Equal(("", "No filters on: every station"), (_filters.Text, _filters.Words));
@@ -66,7 +67,7 @@ public class StationFiltersTests
         _filters.Set("English", true);
         _filters.SetCountry("CA", true);
         var counts = _filters.Count(World);
-        Assert.Equal((8, 2, 2), (counts.All, counts.Shown, counts.Every));
+        Assert.Equal((8, 2), (counts.All, counts.Shown));
         Assert.Equal("English 2*, French 1", Counts(counts.Languages));
         Assert.Equal("Austria 0, Canada 2*, France 0, Kosovo 1, United States 2", Counts(counts.Countries));
         Assert.Equal(_filters.Filter(World).Count, counts.Shown);
@@ -82,17 +83,63 @@ public class StationFiltersTests
         Assert.Equal("Jazz Nord, Quiet Strings, Harbor Jazz, Island Sound", Left);
         var counts = _filters.Count(World);
         Assert.Equal((4, 1, 2, 2), (counts.Shown, counts.ByStrict, counts.ByTitle, counts.Unlisted));
-        Assert.Equal("English (strict), not listed · no titles with power, news", _filters.Words);
-        Assert.Equal("English and not listed · title filter", _filters.Text);
+        Assert.Equal("English (strict), with undefined stations · no titles with power, news", _filters.Words);
+        Assert.Equal("English · title filter", _filters.Text);
         _filters.IsReversed = true;
         Assert.Equal("Power FM, News 102", Left);
         _filters.SetCountry("US", true);
         Assert.Equal("Power FM", Left);
-        Assert.Equal("English (strict), not listed · only titles with power, news · United States", _filters.Words);
-        // Without a language, there is nothing for the strict filter and the ones not listed to go with
+        Assert.Equal("English (strict), with undefined stations · only titles with power, news · United States", _filters.Words);
+        // Without a language, there is nothing for the strict filter to go by, and the ones not listed are in with the rest
         _filters.ClearLanguages();
-        Assert.False(_filters.HasUnlisted);
+        Assert.True(_filters.HasUnlisted);
         Assert.Equal("only titles with power, news · United States", _filters.Words);
+    }
+
+    [Fact]
+    public void Undefined_stations_can_be_left_out_without_a_language()
+    {
+        _filters.HasUnlisted = false;
+        Assert.True(_filters.IsOn);
+        Assert.Equal("Power FM, News 102, Radio Lumen, Canal Sur Noticias, Jazz Nord, Island Sound", Left);
+        var counts = _filters.Count(World);
+        // The number stays on the choice: how many ticking it puts back
+        Assert.Equal((8, 6, 2), (counts.All, counts.Shown, counts.Unlisted));
+        Assert.Equal("Austria 0, Canada 2, France 1, Kosovo 1, United States 2", Counts(counts.Countries));
+        Assert.Equal("no undefined stations", _filters.Words);
+        Assert.Empty(_filters.Names);
+        _filters.Match("harbor, power");
+        counts = _filters.Count(World);
+        Assert.Equal((5, 1, 1), (counts.Shown, counts.ByTitle, counts.Unlisted));
+        Assert.Equal("no undefined stations · no titles with harbor, power", _filters.Words);
+        _filters.Match("");
+        _filters.HasUnlisted = true;
+        Assert.False(_filters.IsOn);
+        Assert.Equal(World.Count, _filters.Filter(World).Count);
+    }
+
+    [Fact]
+    public void The_first_language_leaves_undefined_stations_out_and_the_last_puts_them_back()
+    {
+        _filters.Set("French", true);
+        Assert.False(_filters.HasUnlisted);
+        Assert.Equal("Radio Lumen, Jazz Nord", Left);
+        _filters.HasUnlisted = true;
+        _filters.Set("English", true); // another language keeps the choice
+        Assert.True(_filters.HasUnlisted);
+        Assert.Equal(World.Count, _filters.Filter(World).Count);
+        _filters.Set("English", false);
+        Assert.Equal("Radio Lumen, Jazz Nord, Quiet Strings, Harbor Jazz", Left);
+        _filters.HasUnlisted = false;
+        _filters.Set("French", false);
+        Assert.True(_filters.HasUnlisted);
+        Assert.False(_filters.IsOn);
+        // Left out before the first language: the same after the last
+        _filters.HasUnlisted = false;
+        _filters.Set("French", true);
+        _filters.ClearLanguages();
+        Assert.True(_filters.HasUnlisted);
+        Assert.Empty(_set.Languages!);
     }
 
     [Fact]
@@ -117,6 +164,8 @@ public class StationFiltersTests
     [Fact]
     public void A_copy_is_a_set_of_its_own()
     {
+        _filters.HasUnlisted = false;
+        Assert.True(_set.Copy().UnlistedOut);
         _filters.Set("English", true);
         _filters.SetCountry("CA", true);
         _filters.Match("news");

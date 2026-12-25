@@ -53,6 +53,13 @@ public class RandomWordsTests
         Assert.Equal(words, RandomWords.From(world: true, 0, Each(countries), Each(languages)));
 
     [Theory]
+    [InlineData("", false, "Worldwide stations with a language listed")]
+    [InlineData("", true, "Worldwide stations with a language listed, title filter on")]
+    [InlineData("France,Canada", false, "Canada and France (language listed)")]
+    public void The_world_without_the_undefined_ones(string countries, bool matching, string words) =>
+        Assert.Equal(words, RandomWords.From(world: true, 0, Each(countries), [], matching, listed: true));
+
+    [Theory]
     [InlineData("español mexico", "Spanish", true)]
     [InlineData("english,spanish", "Spanish", true)]
     [InlineData("english", "Spanish", false)]

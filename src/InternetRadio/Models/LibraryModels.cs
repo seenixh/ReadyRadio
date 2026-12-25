@@ -437,6 +437,8 @@ public sealed class AppSettings
             RandomFilters = RandomMapLanguages ? MapFilters.Copy() : new();
             RandomFilters.Countries = RandomCountries;
         }
+        // Only the random button can put those in with the languages (until 1.9.35 the maps could too)
+        MapFilters.Languages?.RemoveAll(n => n == Services.StationLanguages.NotListed);
         MapLanguages = RandomCountries = null;
         MapMatch = null;
         MapLanguagesStrict = MapMatchOn = MapMatchReversed = RandomMapLanguages = false;

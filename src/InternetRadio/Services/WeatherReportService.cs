@@ -113,6 +113,9 @@ public sealed class WeatherReportService : ObservableObject
         ? string.Create(CultureInfo.InvariantCulture, $"{_weather.Area.Latitude:0.0###},{_weather.Area.Longitude:0.0###}")
         : null;
 
+    /// <summary>The weather service's web page for the area: the forecast, any alerts, and the radar.</summary>
+    public string WebPage => WebAddress.Weather(_weather.Area.Latitude, _weather.Area.Longitude);
+
     private void RefreshIfDue()
     {
         if (_fetching || _viewers.Count == 0 || !IsCovered || Point is not { } point) return;

@@ -1,10 +1,10 @@
 <UserControl x:Class="InternetRadio.Views.RandomPicker"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Width="310" FontFamily="Segoe UI Variable Text, Segoe UI" Focusable="True">
+             Width="352" FontFamily="Segoe UI Variable Text, Segoe UI" Focusable="True">
     <!-- The random key's right-click window: whether it picks from your saved stations (and how many stars they
          need) or from every station in the world, with a button to its filters for those. A dark card like a preset button's
-         window, whatever the app's theme. -->
+         window, whatever the app's theme, and as big as the filters' window, which comes in its place. -->
     <UserControl.Resources>
         <Style x:Key="CloseKey" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
@@ -154,88 +154,94 @@
         </Style>
     </UserControl.Resources>
 
-    <Border Background="#161A1F" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,8,8,12">
-        <StackPanel>
-            <DockPanel>
+    <Border Background="#161A1F" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,8,8,12">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top">
                 <Button DockPanel.Dock="Right" Style="{StaticResource CloseKey}" Click="Close_Click"
                         ToolTip="Close" AutomationProperties.Name="Close" />
                 <TextBlock Text="Random station" FontSize="16" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
             </DockPanel>
-            <TextBlock x:Name="Hint" FontSize="12.5" Foreground="#B8FFFFFF" TextWrapping="Wrap" Margin="0,0,8,0" />
-
-            <!-- Where it picks from: your saved stations, or every station in the world -->
-            <TextBlock Text="PICK FROM" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF" Margin="0,12,0,4" />
-            <Button Style="{StaticResource Row}" Click="Saved_Click" Margin="-6,0,6,0" AutomationProperties.Name="Saved stations">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource Dot}">
-                        <Ellipse x:Name="SavedDot" Width="7" Height="7" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
-                    </Border>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="SavedName" Text="Saved stations" FontSize="13.5" Foreground="#F2FFFFFF" />
-                        <TextBlock x:Name="SavedDetail" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Grid>
-            </Button>
-            <!-- Under it, how many stars a saved station needs to be picked -->
-            <StackPanel x:Name="StarLevels" Orientation="Horizontal" Margin="22,3,0,5" />
-            <Button Style="{StaticResource Row}" Click="World_Click" Margin="-6,0,6,0" AutomationProperties.Name="Every station in the world">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource Dot}">
-                        <Ellipse x:Name="WorldDot" Width="7" Height="7" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
-                    </Border>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="WorldName" Text="Every station in the world" FontSize="13.5" Foreground="#F2FFFFFF" />
-                        <TextBlock x:Name="WorldDetail" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Grid>
-            </Button>
-
-            <!-- Under it: to pick from the stations that give no exact location as well, which the world map can't show -->
-            <Button x:Name="UndisclosedRow" Style="{StaticResource Row}" Click="Undisclosed_Click" Margin="16,0,6,2"
-                    AutomationProperties.Name="Station locations undisclosed">
-                <Button.ToolTip>
-                    <ToolTip>
-                        <TextBlock x:Name="UndisclosedTip" MaxWidth="320" TextWrapping="Wrap" />
-                    </ToolTip>
-                </Button.ToolTip>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource Box}" VerticalAlignment="Top" Margin="0,2,0,0">
-                        <TextBlock x:Name="UndisclosedCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
-                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" />
-                    </Border>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="UndisclosedName" Text="Station locations undisclosed" FontSize="12.5" Foreground="#F2FFFFFF" TextWrapping="Wrap" />
-                        <TextBlock x:Name="UndisclosedDetail" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Grid>
-            </Button>
-
-            <!-- Picking from the world: its filters, and which of them are on -->
-            <StackPanel x:Name="FiltersPart" Margin="22,5,6,4">
-                <Button x:Name="FiltersButton" Style="{StaticResource EditKey}" Click="Filters_Click" AutomationProperties.Name="Filter edit"
-                        ToolTip="Choose which stations it picks from, by language, title or country" />
-                <TextBlock x:Name="FiltersWords" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" Margin="0,5,0,0" />
+            <StackPanel DockPanel.Dock="Bottom">
+                <Border Height="1" Background="#33FFFFFF" Margin="0,8,6,8" />
+                <DockPanel Margin="0,0,6,0">
+                    <Button x:Name="PlayLink" DockPanel.Dock="Right" Style="{StaticResource Link}" Margin="0,-1,0,0" Tag="&#xE8B1;" Content="Play one now"
+                            Click="Play_Click" ToolTip="Play a station picked at random from these" />
+                    <TextBlock x:Name="Reach" FontSize="12" Foreground="#B8FFFFFF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
             </StackPanel>
+            <!-- Reaching out to the left as far as a row's highlight does, which it would cut off -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Margin="-6,0,0,0">
+                <StackPanel Margin="6,0,0,0">
+                    <TextBlock x:Name="Hint" FontSize="12.5" Foreground="#B8FFFFFF" TextWrapping="Wrap" Margin="0,0,8,0" />
 
-            <Border Height="1" Background="#26FFFFFF" Margin="0,8,6,8" />
-            <DockPanel Margin="0,0,6,0">
-                <Button x:Name="PlayLink" DockPanel.Dock="Right" Style="{StaticResource Link}" Tag="&#xE8B1;" Content="Play one now"
-                        Click="Play_Click" ToolTip="Play a station picked at random from these" />
-                <TextBlock x:Name="Reach" FontSize="12" Foreground="#B8FFFFFF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-            </DockPanel>
-        </StackPanel>
+                    <!-- Where it picks from: your saved stations, or every station in the world -->
+                    <TextBlock Text="PICK FROM" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF" Margin="0,12,0,4" />
+                    <Button Style="{StaticResource Row}" Click="Saved_Click" Margin="-6,0,6,0" AutomationProperties.Name="Saved stations">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="22" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Dot}">
+                                <Ellipse x:Name="SavedDot" Width="7" Height="7" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Border>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock x:Name="SavedName" Text="Saved stations" FontSize="13.5" Foreground="#F2FFFFFF" />
+                                <TextBlock x:Name="SavedDetail" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <!-- Under it, how many stars a saved station needs to be picked -->
+                    <StackPanel x:Name="StarLevels" Orientation="Horizontal" Margin="22,3,0,5" />
+                    <Button Style="{StaticResource Row}" Click="World_Click" Margin="-6,0,6,0" AutomationProperties.Name="Every station in the world">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="22" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Dot}">
+                                <Ellipse x:Name="WorldDot" Width="7" Height="7" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Border>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock x:Name="WorldName" Text="Every station in the world" FontSize="13.5" Foreground="#F2FFFFFF" />
+                                <TextBlock x:Name="WorldDetail" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+
+                    <!-- Under it: to pick from the stations that give no exact location as well, which the world map can't show -->
+                    <Button x:Name="UndisclosedRow" Style="{StaticResource Row}" Click="Undisclosed_Click" Margin="16,0,6,2"
+                            AutomationProperties.Name="Station locations undisclosed">
+                        <Button.ToolTip>
+                            <ToolTip>
+                                <TextBlock x:Name="UndisclosedTip" MaxWidth="320" TextWrapping="Wrap" />
+                            </ToolTip>
+                        </Button.ToolTip>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="22" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Box}" VerticalAlignment="Top" Margin="0,2,0,0">
+                                <TextBlock x:Name="UndisclosedCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                           Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock x:Name="UndisclosedName" Text="Station locations undisclosed" FontSize="12.5" Foreground="#F2FFFFFF" TextWrapping="Wrap" />
+                                <TextBlock x:Name="UndisclosedDetail" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+
+                    <!-- Picking from the world: its filters, and which of them are on -->
+                    <StackPanel x:Name="FiltersPart" Margin="22,5,6,4">
+                        <Button x:Name="FiltersButton" Style="{StaticResource EditKey}" Click="Filters_Click" AutomationProperties.Name="Filter edit"
+                                ToolTip="Choose which stations it picks from, by language, title or country" />
+                        <TextBlock x:Name="FiltersWords" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" Margin="0,5,0,0" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
     </Border>
 </UserControl>
