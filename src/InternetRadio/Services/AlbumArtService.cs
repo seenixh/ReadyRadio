@@ -78,6 +78,7 @@ public sealed class AlbumArtService : ObservableObject
             Update();
         };
         _player.PropertyChanged += OnPlayerChanged;
+        _player.TitleComing += (_, text) => LookAhead(text);
         _picks = JsonStore.Load<Dictionary<string, CoverPick>>(PicksFile) ?? new();
         _orders = JsonStore.Load<Dictionary<string, SongOrder>>(OrdersFile) ?? new();
         _manualTimer.Tick += (_, _) =>
@@ -89,6 +90,9 @@ public sealed class AlbumArtService : ObservableObject
 
     private static string PicksFile => Path.Combine(AppPaths.DataDir, "covers.json");
     private static string OrdersFile => Path.Combine(AppPaths.DataDir, "song-order.json");
+
+    /// <summary>A station's next song is known, some seconds before it's heard (it's shown once it is).</summary>
+    public event EventHandler<(string? Artist, string? Title)>? SongComing;
 
     /// <summary>Reads a music file's own cover; null when it has none.</summary>
     public Func<Models.MusicTrack, Task<ImageSource?>>? LocalArt { get; set; }
@@ -212,8 +216,7 @@ public sealed class AlbumArtService : ObservableObject
             // Read the way this station is known to name its songs. "Title by Artist" shows that way only once a cover
             // has shown the station uses it ("Stand by Me" alone isn't a song by "Me").
             readings = Readings(text, station);
-            song = readings.Count > 0 && (readings[0].Order != SongOrder.TitleByArtist || OrderOf(station) == SongOrder.TitleByArtist)
-                ? (readings[0].Artist, readings[0].Title) : null;
+            song = SongIn(readings, station);
             artist = song?.Artist;
             title = song?.Title ?? (text.Length == 0 ? null : text);
         }
@@ -310,6 +313,41 @@ public sealed class AlbumArtService : ObservableObject
         var cts = new CancellationTokenSource();
         _cts = cts;
         _ = LookupAsync(key!, readings, cts.Token, station: station);
+    }
+
+    private (string Artist, string Title)? SongIn(List<Reading> readings, Models.Station? station) =>
+        readings.Count > 0 && (readings[0].Order != SongOrder.TitleByArtist || OrderOf(station) == SongOrder.TitleByArtist)
+            ? (readings[0].Artist, readings[0].Title) : null;
+
+    /// <summary>Gets the cover of a station's next song while the last one plays, so it's there when the song is.</summary>
+    private async void LookAhead(string text)
+    {
+        var station = _player.CurrentStation;
+        if (station == null || !_settings.Current.AlbumArtLookup) return;
+        var readings = Readings(text.Trim(), station);
+        var song = SongIn(readings, station);
+        var pick = _picks.TryGetValue(song is { } s ? SongKey(s.Artist, s.Title) : TextKey(text), out var p) ? p : null;
+        if (pick is { Artist: not null } or { Title: not null }) SongComing?.Invoke(this, (pick!.Artist, pick.Title));
+        else if (song != null) SongComing?.Invoke(this, (song.Value.Artist, song.Value.Title));
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var key = song is { } known ? SongKey(known.Artist, known.Title) : "read:" + TextKey(text);
+            string? url = pick?.ImageUrl;
+            if (pick == null)
+            {
+                if (readings.Count == 0) return;
+                if (!_cache.TryGetValue(key, out var cached))
+                {
+                    await LookupAsync(key, readings, timeout.Token, station: station, ahead: true);
+                    return;
+                }
+                url = cached?.ImageUrl;
+            }
+            if (!string.IsNullOrEmpty(url) && !_images.ContainsKey(url) && await LoadImageAsync(url, timeout.Token) is { } image) RememberImage(url, image);
+        }
+        catch (Exception ex) { Log.Info($"Getting the next song's cover failed: {ex.Message}"); } // (it's looked up again when the song is on)
     }
 
     private async Task ReloadAsync(string key, ArtInfo info, CancellationToken ct)
@@ -573,12 +611,12 @@ public sealed class AlbumArtService : ObservableObject
     /// <summary>
     /// Looks up the song's cover, trying each way of reading what the station sends in turn: the way it's known to
     /// name songs first. When another way finds the cover, the station is read that way from now on, starting with
-    /// this song.
+    /// this song. Ahead: the song isn't on yet, so the cover is only kept for it.
     /// </summary>
     private async Task LookupAsync(string key, IReadOnlyList<Reading> readings, CancellationToken ct, string? showFor = null,
-        Models.Station? station = null)
+        Models.Station? station = null, bool ahead = false)
     {
-        IsLooking = true;
+        if (!ahead) IsLooking = true;
         ArtInfo? info = null;
         ImageSource? image = null;
         Reading? match = null;
@@ -745,6 +783,8 @@ public sealed class AlbumArtService : ObservableObject
         var b = SongName.Key(Normalize(found));
         if (a.Length == 0 || b.Length == 0) return false;
         if (SongName.Same(a, b)) return true;
+        // Sent without its brackets: "I Can't Get No Satisfaction" is "(I Can't Get No) Satisfaction"
+        if (SongName.Unbracketed(found).Skip(1).Any(f => SongName.Same(a, SongName.Key(Normalize(f))))) return true;
         // Cut short by the station, maybe in the middle of a word
         if (CutTitle.Of(wanted) is { GoesOn: true } cut && CutTitle.WordsMore(SongName.Key(Normalize(cut.Text)), b) != null) return true;
         var (shorter, longer) = a.Length <= b.Length ? (a, b) : (b, a);

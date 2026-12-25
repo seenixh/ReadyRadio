@@ -88,6 +88,12 @@ public sealed class PlayerService : ObservableObject, IDisposable
     private DateTime? _titlesSince;           // when this station's first title came
     private DateTime _titleHeardAt = DateTime.UtcNow;
     private double _titleLead;
+    // Songs whose titles have come, but that aren't heard yet
+    private readonly Queue<(string? Title, DateTime HeardAt, double Lead)> _coming = new();
+    private readonly DispatcherTimer _comingTimer;
+    private string? _newestTitle;             // the last title that came: of the last song in the queue, or the one playing
+    // The song changes on screen this long before it's heard: the cover and the lyrics follow a moment after the title
+    private static readonly TimeSpan Early = TimeSpan.FromSeconds(1);
 
     private Station? _currentStation;
     private PlaybackState _state;
@@ -113,6 +119,12 @@ public sealed class PlayerService : ObservableObject, IDisposable
         _http = http;
         _stallWatch = new DispatcherTimer(DispatcherPriority.Background, _ui) { Interval = TimeSpan.FromSeconds(1) };
         _stallWatch.Tick += (_, _) => CheckStall();
+        _comingTimer = new DispatcherTimer(DispatcherPriority.Normal, _ui);
+        _comingTimer.Tick += (_, _) =>
+        {
+            if (_coming.TryDequeue(out var song)) ChangeSong(song.Title, song.HeardAt, song.Lead);
+            WaitForComing();
+        };
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
 
         // --no-equalizer-vlcfreqs: the equalizer's bands are the ISO octaves (31 Hz to 16 kHz) the equalizer unit shows
@@ -238,12 +250,14 @@ public sealed class PlayerService : ObservableObject, IDisposable
     public bool IsPlaying => _state == PlaybackState.Playing;
     public bool IsBusy => _state is PlaybackState.Connecting or PlaybackState.Buffering;
 
-    /// <summary>Current song title from the stream metadata (ICY), if the station sends one.</summary>
+    /// <summary>
+    /// Current song title from the stream metadata (ICY), if the station sends one. Stations send a song's title some
+    /// seconds before the song is heard; it changes here when the song does.
+    /// </summary>
     public string? NowPlaying { get => _nowPlaying; private set => Set(ref _nowPlaying, value); }
 
     /// <summary>
-    /// When the song in <see cref="NowPlaying"/> is heard to begin, as near as is known: stations send their audio
-    /// ahead, so its title comes some seconds before it (see <see cref="StreamLead"/>). In the past once it has begun.
+    /// When the song in <see cref="NowPlaying"/> is heard to begin, as near as is known (see <see cref="StreamLead"/>).
     /// </summary>
     public DateTime TitleHeardAt => _titleHeardAt;
 
@@ -251,9 +265,9 @@ public sealed class PlayerService : ObservableObject, IDisposable
     public double TitleLead => _titleLead;
 
     /// <summary>
-    /// Whether it matters just when a song begins (the lyrics are shown). A station is then played through the app,
-    /// titles and all (see <see cref="TitleRelay"/>); one that plays already has its titles read on a connection kept
-    /// open for them, instead of every 20 seconds.
+    /// Whether it matters to the second when a song begins (the lyrics are shown). A station that can't be played
+    /// through the app, titles and all (see <see cref="TitleRelay"/>), then has its titles read on a connection kept open
+    /// for them, instead of every 20 seconds.
     /// </summary>
     public Func<bool>? TitlesMatterNow { get; set; }
 
@@ -537,6 +551,9 @@ public sealed class PlayerService : ObservableObject, IDisposable
     public IReadOnlyList<Station> Queue => _queueList;
 
     public event EventHandler<TrackChangedEventArgs>? TrackChanged;
+
+    /// <summary>The title of a song that will be heard in a few seconds has come, so what goes with it can be got ready.</summary>
+    public event EventHandler<string>? TitleComing;
     public event EventHandler? StationChanged;
 
     // ------------------------------------------------------------------ commands
@@ -718,7 +735,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
             catch { resolved = url; }
 
             TitleRelay? relay = null;
-            if (!direct && TitlesMatterNow?.Invoke() == true && resolved.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            if (!direct && resolved.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
                 try { relay = await TitleRelay.OpenAsync(_http, resolved).ConfigureAwait(false); }
                 catch (Exception) { } // (played straight, then, which says what's wrong if it still is)
@@ -892,6 +909,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
 
     private void StopIcyReader()
     {
+        ForgetComing();
         _titlesSince = null;
         _titleHeardAt = DateTime.UtcNow;
         _titleLead = 0;
@@ -1095,6 +1113,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         if (gen != _requestGen) return;
         Interlocked.Increment(ref _requestGen);
         _statusOverride = null;
+        ForgetComing();
         NowPlaying = null;
         ErrorMessage = message;
         State = PlaybackState.Error;
@@ -1131,11 +1150,45 @@ public sealed class PlayerService : ObservableObject, IDisposable
         if (title != null && _currentStation != null &&
             title.Equals(_currentStation.Name, StringComparison.OrdinalIgnoreCase))
             title = null;
-        if (title == _nowPlaying) return;
         // The first title is of a song that's on already: how far into it isn't known
         var now = DateTime.UtcNow;
-        _titleLead = now - _titlesSince > TimeSpan.FromSeconds(1.5) ? Math.Max(0, lead) : 0;
-        _titleHeardAt = now.AddSeconds(_titleLead);
+        bool first = !(now - _titlesSince > TimeSpan.FromSeconds(1.5));
+        if (title == _newestTitle && !(first && _coming.Count > 0)) return;
+        _newestTitle = title;
+        lead = first ? 0 : Math.Max(0, lead);
+        var heardAt = now.AddSeconds(lead);
+        if (first || (_coming.Count == 0 && heardAt - now <= Early))
+        {
+            _coming.Clear();
+            ChangeSong(title, heardAt, lead);
+            return;
+        }
+        _coming.Enqueue((title, heardAt, lead));
+        if (_coming.Count == 1) WaitForComing();
+        if (title != null) TitleComing?.Invoke(this, title);
+    }
+
+    private void WaitForComing()
+    {
+        _comingTimer.Stop();
+        if (!_coming.TryPeek(out var next)) return;
+        var wait = next.HeardAt - Early - DateTime.UtcNow;
+        _comingTimer.Interval = wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
+        _comingTimer.Start();
+    }
+
+    private void ForgetComing()
+    {
+        _comingTimer.Stop();
+        _coming.Clear();
+        _newestTitle = null;
+    }
+
+    private void ChangeSong(string? title, DateTime heardAt, double lead)
+    {
+        _titleHeardAt = heardAt;
+        _titleLead = lead;
+        if (title == _nowPlaying) return;
         NowPlaying = title;
         if (title != null && _currentStation != null)
         {

@@ -31,4 +31,18 @@ public class SongNameTests
     [Fact]
     public void A_title_cut_short_can_have_its_apostrophe_left_out_too() =>
         Assert.Equal(3, CutTitle.WordsMore(SongName.Key("its the most wonderful ti"), SongName.Key("it s the most wonderful time of the year")));
+
+    [Theory]
+    [InlineData("Happy Xmas (War Is Over)", "Happy Xmas  War Is Over ")]
+    [InlineData("Happy Xmas (War Is Over) [Ultimate Mix]", "Happy Xmas  War Is Over  [Ultimate Mix]")]
+    [InlineData("(Just Like) Starting Over", " Just Like  Starting Over")]
+    public void A_title_can_be_sent_without_its_brackets(string title, string written) => Assert.Contains(written, SongName.Unbracketed(title));
+
+    [Fact]
+    public void Every_bracket_is_opened_and_kept_in_turn()
+    {
+        Assert.Equal(["White Christmas"], SongName.Unbracketed("White Christmas"));
+        Assert.Equal(["A (b) [c]", "A (b)  c ", "A  b  [c]", "A  b   c "], SongName.Unbracketed("A (b) [c]"));
+        Assert.Equal(["Christmas (Baby Please"], SongName.Unbracketed("Christmas (Baby Please"));
+    }
 }

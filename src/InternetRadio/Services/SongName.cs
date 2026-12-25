@@ -17,6 +17,21 @@ public static class SongName
     /// </summary>
     public static string Key(string normalized) => NumberWords.ToDigits(Ending.Replace(normalized, ""));
 
+    private static readonly Regex Brackets = new(@"[\(\[]([^\(\)\[\]]*)[\)\]]", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The ways a title with brackets can be written without them, itself first. What's in brackets is left out when
+    /// songs are compared, since it's mostly the version ("(2011 Remaster)"); but it can be part of the name too:
+    /// "Happy Xmas (War Is Over)" is sent as "Happy Xmas War Is Over". So each one is opened, and kept, in turn.
+    /// </summary>
+    public static IReadOnlyList<string> Unbracketed(string title)
+    {
+        var all = new List<string> { title };
+        foreach (var bracket in Brackets.Matches(title).Take(3).Reverse())
+            all.AddRange(all.Select(t => $"{t[..bracket.Index]} {bracket.Groups[1].Value} {t[(bracket.Index + bracket.Length)..]}").ToList());
+        return all;
+    }
+
     /// <summary>The same name, wherever its spaces are: "rock n roll" is "rocknroll", and "o connor" is "oconnor".</summary>
     public static bool Same(string key, string other) => key == other || key.Replace(" ", "") == other.Replace(" ", "");
 }

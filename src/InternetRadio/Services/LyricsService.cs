@@ -48,8 +48,8 @@ public sealed class LyricsService : ObservableObject
     private static readonly TimeSpan KeepMisses = TimeSpan.FromDays(7);
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(350);
     // How songs are searched for, kept with "none found", so a song is looked for again once this finds more: 1 since 1.9.40
-    // (numbers in digits or in words, apostrophes left out, titles cut short)
-    private const int SearchVersion = 1;
+    // (numbers in digits or in words, apostrophes left out, titles cut short), 2 since 1.9.42 (brackets left out)
+    private const int SearchVersion = 2;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // "[01:23.45]" (one or more) at the start of a synced line
     private static readonly Regex TimeTag = new(@"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]", RegexOptions.CultureInvariant);
@@ -86,7 +86,7 @@ public sealed class LyricsService : ObservableObject
         _http = http;
         // The artist and the title change one after the other: look once both have
         _debounce = new DispatcherTimer { Interval = Settle };
-        _debounce.Tick += (_, _) => OnSettled();
+        _debounce.Tick += (_, _) => Update();
         _retry = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _retry.Tick += (_, _) =>
         {
@@ -106,6 +106,7 @@ public sealed class LyricsService : ObservableObject
         };
         _player.PropertyChanged += OnPlayerChanged;
         _player.TitlesMatterNow = () => IsOn;
+        _art.SongComing += (_, song) => LookAhead(song.Artist, song.Title);
     }
 
     /// <summary>Raised once the lyrics shown have changed: <see cref="State"/>, <see cref="Lines"/>, <see cref="Song"/>.</summary>
@@ -325,43 +326,28 @@ public sealed class LyricsService : ObservableObject
     private void Soon()
     {
         _debounce.Stop();
-        _debounce.Interval = Settle;
         _debounce.Start();
     }
 
-    // The words change once the song does: until the new one is heard, the last one's stay (and the new one's are
-    // looked up, to be there from its first line)
-    private void OnSettled()
+    // The next song's words are looked up while the last one plays, to be there from its first line
+    private void LookAhead(string? artist, string? title)
     {
-        _debounce.Stop();
-        var wait = _player.IsActive ? _songChangedAt - DateTime.UtcNow : TimeSpan.Zero;
-        if (wait <= TimeSpan.FromMilliseconds(50))
-        {
-            Update();
-            return;
-        }
-        LookAhead();
-        _debounce.Interval = wait;
-        _debounce.Start();
-    }
-
-    private void LookAhead()
-    {
-        string? artist = _art.Artist?.Trim(), title = _art.Title?.Trim();
+        artist = artist?.Trim();
+        title = title?.Trim();
         if (!IsOn || !_settings.Current.AlbumArtLookup || string.IsNullOrEmpty(artist) || string.IsNullOrEmpty(title)) return;
         string key = AlbumArtService.Normalize(artist) + "|" + AlbumArtService.Normalize(title);
         if (_aheadKey == key || _memory.ContainsKey(key)) return;
         _aheadKey = key;
-        _ahead = LookAheadAsync(key, artist, title, _art.Album);
+        _ahead = LookAheadAsync(key, artist, title);
     }
 
     // (when it fails, the song is looked up again once it's heard)
-    private async Task LookAheadAsync(string key, string artist, string title, string? album)
+    private async Task LookAheadAsync(string key, string artist, string title)
     {
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            Remember(key, await FindEntryAsync(key, artist, title, album, 0, timeout.Token));
+            Remember(key, await FindEntryAsync(key, artist, title, null, 0, timeout.Token));
         }
         catch (Exception ex) { Log.Info($"Lyrics lookup failed: {ex.Message}"); }
         finally { if (_aheadKey == key) _aheadKey = null; }
@@ -647,19 +633,20 @@ public sealed class LyricsService : ObservableObject
     /// </summary>
     private static Result? Best(List<Result> results, string artist, string title, CutTitle? cut, string? album, double duration)
     {
-        string wantTitle = Key(cut?.Text ?? title), wantArtist = Key(artist);
+        string wantArtist = Key(artist);
+        var wantTitles = Keys(cut?.Text ?? title);
         string? wantAlbum = string.IsNullOrWhiteSpace(album) ? null : AlbumArtService.Normalize(album);
         Result? best = null;
         int bestScore = int.MinValue;
         foreach (var r in results)
         {
             if (r.TrackName == null || r.ArtistName == null) continue;
-            string found = Key(r.TrackName);
-            bool whole = SongName.Same(found, wantTitle);
+            var found = Keys(r.TrackName);
+            bool whole = found.Any(f => wantTitles.Any(w => SongName.Same(f, w)));
             int more = 0;
             if (!whole)
             {
-                if (cut is not { GoesOn: true } || CutTitle.WordsMore(wantTitle, found) is not { } words) continue;
+                if (cut is not { GoesOn: true } || found.Min(f => CutTitle.WordsMore(wantTitles[0], f)) is not { } words) continue;
                 more = words;
             }
             var a = Key(r.ArtistName);
@@ -686,6 +673,8 @@ public sealed class LyricsService : ObservableObject
     }
 
     private static string Key(string name) => SongName.Key(AlbumArtService.Normalize(name));
+
+    private static List<string> Keys(string title) => SongName.Unbracketed(title).Select(Key).Where(k => k.Length > 0).DefaultIfEmpty("").Distinct().ToList();
 
     // ------------------------------------------------------------------ kept
 
