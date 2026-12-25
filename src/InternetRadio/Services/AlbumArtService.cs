@@ -736,14 +736,17 @@ public sealed class AlbumArtService : ObservableObject
 
     /// <summary>
     /// The same name, or one that starts with the other ("Prince" and "Prince and the Revolution", "Song" and
-    /// "Song - 2011 Remaster"). A single word inside a longer name isn't enough: "Band" isn't "Test Band".
+    /// "Song - 2011 Remaster"). A single word inside a longer name isn't enough: "Band" isn't "Test Band". Numbers in
+    /// digits or in words and apostrophes left out are the same (<see cref="SongName"/>).
     /// </summary>
     private static bool Matches(string wanted, string found)
     {
-        var a = Normalize(wanted);
-        var b = Normalize(found);
+        var a = SongName.Key(Normalize(wanted));
+        var b = SongName.Key(Normalize(found));
         if (a.Length == 0 || b.Length == 0) return false;
-        if (a == b) return true;
+        if (SongName.Same(a, b)) return true;
+        // Cut short by the station, maybe in the middle of a word
+        if (CutTitle.Of(wanted) is { GoesOn: true } cut && CutTitle.WordsMore(SongName.Key(Normalize(cut.Text)), b) != null) return true;
         var (shorter, longer) = a.Length <= b.Length ? (a, b) : (b, a);
         if (longer.StartsWith(shorter + " ", StringComparison.Ordinal)) return true;
         return shorter.Contains(' ') && $" {longer} ".Contains($" {shorter} ", StringComparison.Ordinal);

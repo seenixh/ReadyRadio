@@ -45,6 +45,9 @@ public sealed class LyricsService : ObservableObject
 {
     private const string SearchUrl = "https://lrclib.net/api/search";
     private static readonly TimeSpan KeepMisses = TimeSpan.FromDays(7);
+    // How songs are searched for, kept with "none found", so a song is looked for again once this finds more: 1 since 1.9.40
+    // (numbers in digits or in words, apostrophes left out, titles cut short)
+    private const int SearchVersion = 1;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // "[01:23.45]" (one or more) at the start of a synced line
     private static readonly Regex TimeTag = new(@"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]", RegexOptions.CultureInvariant);
@@ -529,12 +532,18 @@ public sealed class LyricsService : ObservableObject
 
     private async Task<Entry> SearchAsync(string artist, string title, string? album, double duration, CancellationToken ct)
     {
-        string a = AlbumArtService.SearchText(artist), t = AlbumArtService.SearchText(title);
-        var best = Best(await GetAsync($"{SearchUrl}?track_name={Uri.EscapeDataString(t)}&artist_name={Uri.EscapeDataString(a)}", ct),
-            artist, title, album, duration);
-        // Stations spell names their own way: a looser search, still checked against the artist and the title
-        best ??= Best(await GetAsync($"{SearchUrl}?q={Uri.EscapeDataString(a + " " + t)}", ct), artist, title, album, duration);
-        if (best == null) return new Entry { Found = false, When = DateTime.UtcNow };
+        string a = AlbumArtService.SearchText(artist);
+        var cut = CutTitle.Of(title);
+        Result? best = null;
+        foreach (var t in Spellings(title, cut))
+        {
+            best = Best(await GetAsync($"{SearchUrl}?track_name={Uri.EscapeDataString(t)}&artist_name={Uri.EscapeDataString(a)}", ct),
+                artist, title, cut, album, duration);
+            // Stations spell names their own way: a looser search, still checked against the artist and the title
+            best ??= Best(await GetAsync($"{SearchUrl}?q={Uri.EscapeDataString(a + " " + t)}", ct), artist, title, cut, album, duration);
+            if (best != null) break;
+        }
+        if (best == null) return new Entry { Found = false, Search = SearchVersion, When = DateTime.UtcNow };
         return new Entry
         {
             Found = true,
@@ -544,6 +553,18 @@ public sealed class LyricsService : ObservableObject
             Duration = best.Duration,
             When = DateTime.UtcNow,
         };
+    }
+
+    /// <summary>
+    /// The title as it was sent, then the other ways to look for it when nothing is found: its numbers the other way
+    /// ("The 12 Days" is there as "The Twelve Days"), and one cut short without its last word, which may be half of one.
+    /// </summary>
+    private static List<string> Spellings(string title, CutTitle? cut)
+    {
+        var asSent = AlbumArtService.SearchText(cut?.Text ?? title);
+        List<string> list = [asSent, .. NumberWords.Others(asSent)];
+        if (cut is { GoesOn: true } && cut.WithoutLastWord() is { } rest && AlbumArtService.SearchText(rest) is { Length: > 0 } shorter) list.Add(shorter);
+        return list;
     }
 
     private async Task<List<Result>> GetAsync(string url, CancellationToken ct)
@@ -561,26 +582,35 @@ public sealed class LyricsService : ObservableObject
     }
 
     /// <summary>
-    /// The result that is this song: the same title and artist (as the covers compare them), with words (or marked as
+    /// The result that is this song: the same title and artist (<see cref="SongName"/>), with words (or marked as
     /// an instrumental). Words beat none, the same artist beats one that only shares a name, and for a music file the
-    /// length that matches it (so the synced lines fit it) beats another version's.
+    /// length that matches it (so the synced lines fit it) beats another version's. For a title cut short, one that
+    /// begins with what was sent will do; the whole of it beats that, and fewer words more beat many.
     /// </summary>
-    private static Result? Best(List<Result> results, string artist, string title, string? album, double duration)
+    private static Result? Best(List<Result> results, string artist, string title, CutTitle? cut, string? album, double duration)
     {
-        string wantTitle = AlbumArtService.Normalize(title), wantArtist = AlbumArtService.Normalize(artist);
+        string wantTitle = Key(cut?.Text ?? title), wantArtist = Key(artist);
         string? wantAlbum = string.IsNullOrWhiteSpace(album) ? null : AlbumArtService.Normalize(album);
         Result? best = null;
         int bestScore = int.MinValue;
         foreach (var r in results)
         {
             if (r.TrackName == null || r.ArtistName == null) continue;
-            if (AlbumArtService.Normalize(r.TrackName) != wantTitle) continue;
-            var a = AlbumArtService.Normalize(r.ArtistName);
-            bool sameArtist = a == wantArtist;
+            string found = Key(r.TrackName);
+            bool whole = SongName.Same(found, wantTitle);
+            int more = 0;
+            if (!whole)
+            {
+                if (cut is not { GoesOn: true } || CutTitle.WordsMore(wantTitle, found) is not { } words) continue;
+                more = words;
+            }
+            var a = Key(r.ArtistName);
+            bool sameArtist = SongName.Same(a, wantArtist);
             if (!sameArtist && (a.Length == 0 || wantArtist.Length == 0 || !(a.Contains(wantArtist) || wantArtist.Contains(a)))) continue;
-            bool words = !string.IsNullOrWhiteSpace(r.PlainLyrics) || !string.IsNullOrWhiteSpace(r.SyncedLyrics);
-            if (!words && !r.Instrumental) continue;
-            int score = (words ? 8 : 0) + (sameArtist ? 4 : 0);
+            bool hasWords = !string.IsNullOrWhiteSpace(r.PlainLyrics) || !string.IsNullOrWhiteSpace(r.SyncedLyrics);
+            if (!hasWords && !r.Instrumental) continue;
+            int score = (hasWords ? 8 : 0) + (sameArtist ? 4 : 0);
+            if (cut is { GoesOn: true }) score += whole ? 20 : -Math.Min(more, 6);
             if (!string.IsNullOrWhiteSpace(r.SyncedLyrics)) score += duration > 0 ? 3 : 1;
             if (duration > 0 && r.Duration is double d && d > 0)
             {
@@ -596,6 +626,8 @@ public sealed class LyricsService : ObservableObject
         }
         return best;
     }
+
+    private static string Key(string name) => SongName.Key(AlbumArtService.Normalize(name));
 
     // ------------------------------------------------------------------ kept
 
@@ -617,7 +649,7 @@ public sealed class LyricsService : ObservableObject
         {
             await using var stream = File.OpenRead(file);
             var entry = await JsonSerializer.DeserializeAsync<Entry>(stream, Json, ct);
-            if (entry == null || (!entry.Found && DateTime.UtcNow - entry.When > KeepMisses)) return null;
+            if (entry == null || (!entry.Found && (entry.Search < SearchVersion || DateTime.UtcNow - entry.When > KeepMisses))) return null;
             return entry;
         }
         catch (OperationCanceledException) { throw; }
@@ -648,6 +680,8 @@ public sealed class LyricsService : ObservableObject
         public bool Instrumental { get; set; }
         public string? Plain { get; set; }
         public string? Synced { get; set; }
+        /// <summary>None found, looked for as <see cref="SearchVersion"/> was then; 0 before 1.9.40.</summary>
+        public int Search { get; set; }
         /// <summary>The song's length, in seconds, which paces a station's lyrics.</summary>
         public double? Duration { get; set; }
         public DateTime When { get; set; }

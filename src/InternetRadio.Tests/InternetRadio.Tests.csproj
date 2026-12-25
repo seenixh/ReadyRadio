@@ -20,6 +20,9 @@
     <Compile Include="..\InternetRadio\Services\PresetRules.cs" Link="PresetRules.cs" />
     <Compile Include="..\InternetRadio\Services\StarScale.cs" Link="StarScale.cs" />
     <Compile Include="..\InternetRadio\Services\RandomWords.cs" Link="RandomWords.cs" />
+    <Compile Include="..\InternetRadio\Services\NumberWords.cs" Link="NumberWords.cs" />
+    <Compile Include="..\InternetRadio\Services\CutTitle.cs" Link="CutTitle.cs" />
+    <Compile Include="..\InternetRadio\Services\SongName.cs" Link="SongName.cs" />
     <Compile Include="..\InternetRadio\Services\StationFilters.cs" Link="StationFilters.cs" />
     <Compile Include="..\InternetRadio\Models\FilterSet.cs" Link="FilterSet.cs" />
   </ItemGroup>
