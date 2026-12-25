@@ -23,6 +23,10 @@
     <Compile Include="..\InternetRadio\Services\NumberWords.cs" Link="NumberWords.cs" />
     <Compile Include="..\InternetRadio\Services\CutTitle.cs" Link="CutTitle.cs" />
     <Compile Include="..\InternetRadio\Services\SongName.cs" Link="SongName.cs" />
+    <Compile Include="..\InternetRadio\Services\StreamLead.cs" Link="StreamLead.cs" />
+    <Compile Include="..\InternetRadio\Services\StreamRequest.cs" Link="StreamRequest.cs" />
+    <Compile Include="..\InternetRadio\Services\IcyTitleReader.cs" Link="IcyTitleReader.cs" />
+    <Compile Include="..\InternetRadio\Services\TitleRelay.cs" Link="TitleRelay.cs" />
     <Compile Include="..\InternetRadio\Services\StationFilters.cs" Link="StationFilters.cs" />
     <Compile Include="..\InternetRadio\Models\FilterSet.cs" Link="FilterSet.cs" />
   </ItemGroup>

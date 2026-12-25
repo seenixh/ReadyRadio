@@ -893,7 +893,7 @@ public sealed class SettingsPageViewModel : ObservableObject
         OpenRepositoryCommand = RelayCommand.From(() => Shell.Open(UpdateService.RepositoryUrl));
         OpenReleasesCommand = RelayCommand.From(() => Shell.Open(UpdateService.ReleasesUrl));
         OpenIssuesCommand = RelayCommand.From(() => Shell.Open(UpdateService.IssuesUrl));
-        SaveLogsCommand = RelayCommand.From(SaveLogsAndSay);
+        SaveLogsCommand = RelayCommand.From(() => SaveLogs());
         ReportProblemCommand = RelayCommand.From(ReportProblem);
         OpenLogFolderCommand = RelayCommand.From(() => Shell.ShowInExplorer(AppPaths.LogFile));
         ShowSavedLogsCommand = RelayCommand.From(() => { if (SavedLogs != null) Shell.ShowInExplorer(SavedLogs); }, () => SavedLogs != null);
@@ -2122,7 +2122,7 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     public string? SavedLogsText => _savedLogs == null ? null : $"Saved to {_savedLogs}";
 
-    /// <summary>Asks where, and saves the logs there in one file; null when cancelled or it couldn't be saved.</summary>
+    /// <summary>Asks where, and saves the logs there in one file (the card then says where); null when cancelled or it couldn't be saved.</summary>
     private string? SaveLogs()
     {
         var dialog = new SaveFileDialog
@@ -2142,18 +2142,9 @@ public sealed class SettingsPageViewModel : ObservableObject
             App.ReportError("Couldn't save the logs", ex);
             return null;
         }
-        Log.Info("The logs were saved to a file, to send");
+        Log.Info("The logs were saved to a file");
         SavedLogs = dialog.FileName;
         return dialog.FileName;
-    }
-
-    private void SaveLogsAndSay()
-    {
-        if (SaveLogs() is not { } path) return;
-        if (Dialogs.Message(Dialogs.Owner, "Logs saved", $"The logs are saved in one file.\n\nIt's here: {path}\n\n" +
-                "Send it to whoever is looking into the problem, or attach it to a report on GitHub. Open it first if you'd like to " +
-                "see what's in it: your personal details are masked.", Dialogs.InfoIcon, ["Show in folder", "OK"], defaultButton: 1) == 0)
-            Shell.ShowInExplorer(path);
     }
 
     /// <summary>Saves the logs, then opens GitHub's form for a new issue (with the version and Windows filled in).</summary>

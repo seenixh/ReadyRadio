@@ -39,12 +39,14 @@ public enum LyricsState
 /// (the album art setting): it sends the artist and the title, as the cover lookup does. Lyrics are kept in the cache
 /// folder, so each song is looked up once; "none found" is kept for a week. For a music file with synced lyrics,
 /// <see cref="CurrentLine"/> follows the line being sung. A radio station doesn't say how far into the song it is, so
-/// its lyrics scroll from when its title changed (<see cref="SongStarted"/>), paced by the song's length or a speed.
+/// its lyrics show and scroll from when it's heard to begin (<see cref="SongStarted"/>; its title comes before that,
+/// see <see cref="PlayerService.TitleHeardAt"/>), paced by the song's length or a speed.
 /// </summary>
 public sealed class LyricsService : ObservableObject
 {
     private const string SearchUrl = "https://lrclib.net/api/search";
     private static readonly TimeSpan KeepMisses = TimeSpan.FromDays(7);
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(350);
     // How songs are searched for, kept with "none found", so a song is looked for again once this finds more: 1 since 1.9.40
     // (numbers in digits or in words, apostrophes left out, titles cut short)
     private const int SearchVersion = 1;
@@ -65,6 +67,8 @@ public sealed class LyricsService : ObservableObject
     private readonly Dictionary<string, Entry> _memory = new();
     private readonly Queue<string> _memoryOrder = new();
     private CancellationTokenSource? _cts;
+    private string? _aheadKey;                // the song being looked up before it is heard
+    private Task? _ahead;
     private string? _key;
     private LyricsState _state;
     private IReadOnlyList<LyricLine> _lines = [];
@@ -81,8 +85,8 @@ public sealed class LyricsService : ObservableObject
         _settings = settings;
         _http = http;
         // The artist and the title change one after the other: look once both have
-        _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-        _debounce.Tick += (_, _) => Update();
+        _debounce = new DispatcherTimer { Interval = Settle };
+        _debounce.Tick += (_, _) => OnSettled();
         _retry = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _retry.Tick += (_, _) =>
         {
@@ -93,8 +97,7 @@ public sealed class LyricsService : ObservableObject
         {
             if (e.PropertyName is nameof(AlbumArtService.Artist) or nameof(AlbumArtService.Title))
             {
-                // A station's song starts about when its title changes
-                _songChangedAt = DateTime.UtcNow;
+                _songChangedAt = _player.IsLocal ? DateTime.UtcNow : _player.TitleHeardAt;
                 Soon();
             }
             // The words or their background can take the cover's color
@@ -102,6 +105,7 @@ public sealed class LyricsService : ObservableObject
                 Restyle();
         };
         _player.PropertyChanged += OnPlayerChanged;
+        _player.TitlesMatterNow = () => IsOn;
     }
 
     /// <summary>Raised once the lyrics shown have changed: <see cref="State"/>, <see cref="Lines"/>, <see cref="Song"/>.</summary>
@@ -273,10 +277,10 @@ public sealed class LyricsService : ObservableObject
 
     private void Restyle() => StyleChanged?.Invoke(this, EventArgs.Empty);
 
-    /// <summary>When the song began, as near as is known: for a station, when its title changed.</summary>
+    /// <summary>When the song began, as near as is known: for a station, when the song in its title is first heard.</summary>
     public DateTime SongStarted => _songStarted;
 
-    /// <summary>How far into the song it is, in seconds: a music file's own position, or the time since a station's title changed.</summary>
+    /// <summary>How far into the song it is, in seconds: a music file's own position, or the time since a station's song began.</summary>
     public double SongSeconds => _player.IsLocal ? _player.Position : (DateTime.UtcNow - _songStarted).TotalSeconds;
 
     /// <summary>How long the song is, in seconds, when it's known (from the lyrics service, or the music file).</summary>
@@ -321,7 +325,46 @@ public sealed class LyricsService : ObservableObject
     private void Soon()
     {
         _debounce.Stop();
+        _debounce.Interval = Settle;
         _debounce.Start();
+    }
+
+    // The words change once the song does: until the new one is heard, the last one's stay (and the new one's are
+    // looked up, to be there from its first line)
+    private void OnSettled()
+    {
+        _debounce.Stop();
+        var wait = _player.IsActive ? _songChangedAt - DateTime.UtcNow : TimeSpan.Zero;
+        if (wait <= TimeSpan.FromMilliseconds(50))
+        {
+            Update();
+            return;
+        }
+        LookAhead();
+        _debounce.Interval = wait;
+        _debounce.Start();
+    }
+
+    private void LookAhead()
+    {
+        string? artist = _art.Artist?.Trim(), title = _art.Title?.Trim();
+        if (!IsOn || !_settings.Current.AlbumArtLookup || string.IsNullOrEmpty(artist) || string.IsNullOrEmpty(title)) return;
+        string key = AlbumArtService.Normalize(artist) + "|" + AlbumArtService.Normalize(title);
+        if (_aheadKey == key || _memory.ContainsKey(key)) return;
+        _aheadKey = key;
+        _ahead = LookAheadAsync(key, artist, title, _art.Album);
+    }
+
+    // (when it fails, the song is looked up again once it's heard)
+    private async Task LookAheadAsync(string key, string artist, string title, string? album)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            Remember(key, await FindEntryAsync(key, artist, title, album, 0, timeout.Token));
+        }
+        catch (Exception ex) { Log.Info($"Lyrics lookup failed: {ex.Message}"); }
+        finally { if (_aheadKey == key) _aheadKey = null; }
     }
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
@@ -393,12 +436,9 @@ public sealed class LyricsService : ObservableObject
         Entry? entry = null;
         try
         {
-            entry = await ReadCacheAsync(key, ct);
-            if (entry == null)
-            {
-                entry = await SearchAsync(artist, title, album, duration, ct);
-                await WriteCacheAsync(key, entry);
-            }
+            // It may be on its way already
+            if (_aheadKey == key && _ahead is { } ahead) await ahead.WaitAsync(ct);
+            entry = _memory.TryGetValue(key, out var known) ? known : await FindEntryAsync(key, artist, title, album, duration, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         catch (Exception ex) { Log.Info($"Lyrics lookup failed: {ex.Message}"); }
@@ -413,8 +453,26 @@ public sealed class LyricsService : ObservableObject
         Apply(entry, song);
     }
 
+    private async Task<Entry> FindEntryAsync(string key, string artist, string title, string? album, double duration, CancellationToken ct)
+    {
+        if (await ReadCacheAsync(key, ct) is { } kept) return kept;
+        var entry = await SearchAsync(artist, title, album, duration, ct);
+        await WriteCacheAsync(key, entry);
+        return entry;
+    }
+
     /// <summary>Shows what was found: the words (synced ones for a music file), or why there are none.</summary>
     private void Apply(Entry entry, string song)
+    {
+        ShowEntry(entry, song);
+        // For a report that lyrics are missing, or don't keep up with the song
+        if (_player.IsLocal) return;
+        string what = _state != LyricsState.Found ? _state == LyricsState.Instrumental ? "an instrumental" : "none found"
+            : $"{_lines.Count} lines, {(_lines[0].Time != null ? "synced" : "not synced")}, {(_duration is { } d ? $"{d:0} s long" : "length not known")}";
+        Log.Info($"Lyrics of {song}: {what}; " + (_player.TitleLead > 0 ? $"its title came about {_player.TitleLead:0.0} s before the song" : "it was on already when its title came"));
+    }
+
+    private void ShowEntry(Entry entry, string song)
     {
         if (!entry.Found)
         {

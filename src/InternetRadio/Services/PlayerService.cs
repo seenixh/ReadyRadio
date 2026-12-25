@@ -82,9 +82,12 @@ public sealed class PlayerService : ObservableObject, IDisposable
     private string? _statusOverride;
     private volatile string? _streamUrl;      // the address VLC is actually playing
     private volatile bool _localMedia;        // VLC is playing a music file, so its position matters
-    private bool _vlcSentTitle;               // VLC reported a song title itself for this stream
+    private volatile TitleRelay? _relay;      // hands VLC the stream with its titles (see StartStream)
     private int _icyGen = -1;                 // generation the ICY title reader runs for
     private CancellationTokenSource? _icyCts;
+    private DateTime? _titlesSince;           // when this station's first title came
+    private DateTime _titleHeardAt = DateTime.UtcNow;
+    private double _titleLead;
 
     private Station? _currentStation;
     private PlaybackState _state;
@@ -237,6 +240,22 @@ public sealed class PlayerService : ObservableObject, IDisposable
 
     /// <summary>Current song title from the stream metadata (ICY), if the station sends one.</summary>
     public string? NowPlaying { get => _nowPlaying; private set => Set(ref _nowPlaying, value); }
+
+    /// <summary>
+    /// When the song in <see cref="NowPlaying"/> is heard to begin, as near as is known: stations send their audio
+    /// ahead, so its title comes some seconds before it (see <see cref="StreamLead"/>). In the past once it has begun.
+    /// </summary>
+    public DateTime TitleHeardAt => _titleHeardAt;
+
+    /// <summary>How long before its song was heard the title came, in seconds; 0 when that isn't known.</summary>
+    public double TitleLead => _titleLead;
+
+    /// <summary>
+    /// Whether it matters just when a song begins (the lyrics are shown). A station is then played through the app,
+    /// titles and all (see <see cref="TitleRelay"/>); one that plays already has its titles read on a connection kept
+    /// open for them, instead of every 20 seconds.
+    /// </summary>
+    public Func<bool>? TitlesMatterNow { get; set; }
 
     public int BufferPercent
     {
@@ -689,7 +708,8 @@ public sealed class PlayerService : ObservableObject, IDisposable
         });
     }
 
-    private void StartStream(string url, int gen)
+    // direct: a stream that failed is tried again without the app in between
+    private void StartStream(string url, int gen, bool direct = false)
     {
         _ = Task.Run(async () =>
         {
@@ -697,11 +717,19 @@ public sealed class PlayerService : ObservableObject, IDisposable
             try { resolved = await StreamResolver.ResolveAsync(_http, url).ConfigureAwait(false); }
             catch { resolved = url; }
 
+            TitleRelay? relay = null;
+            if (!direct && TitlesMatterNow?.Invoke() == true && resolved.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                try { relay = await TitleRelay.OpenAsync(_http, resolved).ConfigureAwait(false); }
+                catch (Exception) { } // (played straight, then, which says what's wrong if it still is)
+            }
+
             Enqueue(() =>
             {
-                if (gen != Volatile.Read(ref _requestGen)) return;
-                if (!Uri.TryCreate(resolved, UriKind.Absolute, out var uri))
+                if (gen != Volatile.Read(ref _requestGen) || !Uri.TryCreate(relay?.Address ?? resolved, UriKind.Absolute, out var uri))
                 {
+                    relay?.Dispose();
+                    if (gen != Volatile.Read(ref _requestGen)) return;
                     _ui.InvokeAsync(() => Fail(gen, "This station's stream address isn't valid."));
                     return;
                 }
@@ -709,8 +737,9 @@ public sealed class PlayerService : ObservableObject, IDisposable
                 _localMedia = false;
                 int caching = Math.Clamp(_settings.Current.NetworkCachingMs, 300, 10000);
                 var media = new Media(_vlc, uri, $":network-caching={caching}");
-                media.MetaChanged += OnMetaChanged;
+                if (relay != null) media.MetaChanged += OnMetaChanged;
                 _media = media;
+                _relay = relay;
                 _streamUrl = resolved;
                 Volatile.Write(ref _activeGen, gen);
                 if (_outputDevice != null) ApplyOutputDevice();
@@ -729,6 +758,8 @@ public sealed class PlayerService : ObservableObject, IDisposable
             _media.Dispose();
             _media = null;
         }
+        _relay?.Dispose();
+        _relay = null;
     }
 
     private void Enqueue(Action action)
@@ -774,11 +805,12 @@ public sealed class PlayerService : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Fetches song titles from the stream's ICY metadata every 20 seconds, for streams where VLC doesn't
-    /// report them. Stops as soon as VLC does, or if the server doesn't send titles.
+    /// Fetches song titles from the stream's ICY metadata every 20 seconds, or stays connected for them while they
+    /// matter to the second. Not needed when they come with the stream; stops if the server doesn't send titles.
     /// </summary>
     private void StartIcyReader()
     {
+        if (_relay != null) return; // (the titles come with the stream)
         int gen = _requestGen;
         var url = _streamUrl;
         if (_icyGen == gen || url == null || !url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return;
@@ -792,9 +824,25 @@ public sealed class PlayerService : ObservableObject, IDisposable
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
-                int misses = 0;
-                while (!token.IsCancellationRequested && !_vlcSentTitle)
+                int misses = 0, drops = 0;
+                bool Watching() => TitlesMatterNow?.Invoke() == true;
+                while (!token.IsCancellationRequested)
                 {
+                    // (a station that keeps hanging up is asked now and then instead)
+                    if (drops < 3 && Watching())
+                    {
+                        var since = DateTime.UtcNow;
+                        bool titles = true;
+                        try { titles = await IcyTitleReader.WatchAsync(_http, url, t => TitleRead(t, gen, 0), Watching, token).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                        catch (Exception) { }
+                        if (!titles && ++misses >= 2) return; // no titles from this server
+                        if (!Watching()) continue;
+                        drops = DateTime.UtcNow - since > TimeSpan.FromMinutes(2) ? 0 : drops + 1;
+                        await Task.Delay(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
+                        continue;
+                    }
+
                     (bool Supported, string? Title) result;
                     try { result = await IcyTitleReader.ReadAsync(_http, url, token).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
@@ -807,12 +855,8 @@ public sealed class PlayerService : ObservableObject, IDisposable
                     else
                     {
                         misses = 0;
-                        var title = result.Title;
-                        await _ui.InvokeAsync(() =>
-                        {
-                            if (!_disposed && gen == _requestGen && !_vlcSentTitle && _state == PlaybackState.Playing)
-                                SetNowPlaying(title);
-                        });
+                        // (the song changed some time in the last 20 seconds)
+                        TitleRead(result.Title, gen, 10);
                     }
                     await Task.Delay(TimeSpan.FromSeconds(20), token).ConfigureAwait(false);
                 }
@@ -821,13 +865,40 @@ public sealed class PlayerService : ObservableObject, IDisposable
         });
     }
 
+    /// <summary>A title the app read itself, <paramref name="late"/> seconds after the station sent it, more or less.</summary>
+    private void TitleRead(string? title, int gen, double late) => Enqueue(() =>
+    {
+        double lead = LeadNow() - late;
+        _ui.InvokeAsync(() =>
+        {
+            if (_disposed || gen != _requestGen || _state != PlaybackState.Playing) return;
+            _titlesSince ??= DateTime.UtcNow;
+            SetNowPlaying(title, lead);
+        });
+    });
+
+    private const uint Mp4a = 'm' | 'p' << 8 | '4' << 16 | (uint)'a' << 24; // LibVLC's name for AAC
+
+    /// <summary>How long after it comes from the station something is heard, in seconds. Worker thread only.</summary>
+    private double LeadNow()
+    {
+        if (_media is not { } media || _localMedia) return 0;
+        var s = media.Statistics;
+        bool aac = media.Tracks.Any(t => t.TrackType == TrackType.Audio && t.Codec == Mp4a);
+        // (LibVLC gives bytes a microsecond)
+        return StreamLead.Seconds(s.ReadBytes, s.DemuxReadBytes, aac ? s.PlayedAudioBuffers + s.LostAudioBuffers : 0, s.DemuxBitrate * 1e6,
+            Math.Clamp(_settings.Current.NetworkCachingMs, 300, 10000) / 1000.0);
+    }
+
     private void StopIcyReader()
     {
+        _titlesSince = null;
+        _titleHeardAt = DateTime.UtcNow;
+        _titleLead = 0;
         _icyCts?.Cancel();
         _icyCts?.Dispose();
         _icyCts = null;
         _icyGen = -1;
-        _vlcSentTitle = false;
     }
 
     private void OnVlcBuffering(float cache)
@@ -984,8 +1055,9 @@ public sealed class PlayerService : ObservableObject, IDisposable
         await pause;
         if (gen != _requestGen || number != _pauses || _currentStation == null || _disposed) return;
         _started = false;
+        _titlesSince = null;
         _progressAt = DateTime.UtcNow;
-        StartStream(_currentStation.StreamUrl, gen);
+        StartStream(_currentStation.StreamUrl, gen, direct: true);
     }
 
     // The network came back: a station waiting for it tries again now (a moment later, once it has an address and names
@@ -1032,29 +1104,38 @@ public sealed class PlayerService : ObservableObject, IDisposable
     private void OnMetaChanged(object? sender, MediaMetaChangedEventArgs e)
     {
         if (e.MetadataType != MetadataType.NowPlaying) return;
-        if (sender is not Media media) return;
         int gen = Volatile.Read(ref _activeGen);
         Enqueue(() =>
         {
-            if (!ReferenceEquals(media, _media)) return;
+            if (gen != Volatile.Read(ref _activeGen) || _relay == null || _media is not { } media) return;
             string? title = null;
-            try { title = media.Meta(MetadataType.NowPlaying); } catch { }
+            double lead = 0;
+            try
+            {
+                title = media.Meta(MetadataType.NowPlaying);
+                lead = LeadNow();
+            }
+            catch { }
             _ui.InvokeAsync(() =>
             {
                 if (_disposed || gen != _requestGen) return;
-                if (!string.IsNullOrWhiteSpace(title)) _vlcSentTitle = true;
-                SetNowPlaying(title);
+                if (!string.IsNullOrWhiteSpace(title)) _titlesSince ??= _started ? _playingSince.ToUniversalTime() : DateTime.UtcNow;
+                SetNowPlaying(title, lead);
             });
         });
     }
 
-    private void SetNowPlaying(string? raw)
+    private void SetNowPlaying(string? raw, double lead)
     {
         var title = CleanTitle(raw);
         if (title != null && _currentStation != null &&
             title.Equals(_currentStation.Name, StringComparison.OrdinalIgnoreCase))
             title = null;
         if (title == _nowPlaying) return;
+        // The first title is of a song that's on already: how far into it isn't known
+        var now = DateTime.UtcNow;
+        _titleLead = now - _titlesSince > TimeSpan.FromSeconds(1.5) ? Math.Max(0, lead) : 0;
+        _titleHeardAt = now.AddSeconds(_titleLead);
         NowPlaying = title;
         if (title != null && _currentStation != null)
         {

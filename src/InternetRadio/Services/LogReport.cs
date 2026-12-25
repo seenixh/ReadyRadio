@@ -7,9 +7,9 @@ using Microsoft.Win32;
 namespace InternetRadio.Services;
 
 /// <summary>
-/// The logs saved to one text file, to send for a problem to be looked at: what this copy is (its version, Windows,
+/// The logs saved to one text file: what this copy is (its version, Windows,
 /// how the radio is set up), then the app's log and the logs of the updates it installed. Everything in it is masked
-/// for personal details (see <see cref="LogPrivacy"/>), so it can be read before it's sent.
+/// for personal details (see <see cref="LogPrivacy"/>), so it can be read by anyone.
 /// </summary>
 public static class LogReport
 {
