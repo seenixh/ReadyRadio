@@ -43,7 +43,7 @@ https://github.com/user-attachments/assets/db1c575f-2e01-4e6c-a35d-f75d1dc888a7
 
 **Weather alerts** (in the US, once you turn them on). When the National Weather Service issues an alert for your area, the WX key blinks in the alert's color. Hover over it for the alert, or open **Local weather** for the details and your local weather stations.
 
-<p align="center"><img src="docs/screenshots/weather-alert-radio.png" width="620" alt="The radio's WX light on in red, with a tooltip: Winter Storm Warning until Friday at 4:00 PM"></p>
+<p align="center"><img src="docs/screenshots/weather-alert-radio.png" width="606" alt="The radio's WX light on in orange, with a tooltip: High Wind Watch until tomorrow at 7:00 PM, Flood Watch until Tuesday at 7:00 AM"></p>
 
 ![The Local weather page with a winter storm warning opened to show the weather service's full text, the area, and four nearby weather stations](docs/screenshots/weather-alert-details.png)
 
