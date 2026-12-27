@@ -10,9 +10,9 @@ https://github.com/user-attachments/assets/db1c575f-2e01-4e6c-a35d-f75d1dc888a7
 
 ## Screenshots
 
-**Make it yours.** Panel finishes, VU meter and analyzer looks, units that stand on feet, and backlight colors and effects. Left to right: walnut with amber meters, carbon fiber with synthwave meters and its units on feet, and the vintage table radio.
+**Make it yours.** Panel finishes, VU meter and analyzer looks, an equalizer, and backlight colors and effects. Left to right: the vintage table radio with its units stacked on feet, the modern radio in brushed black, and in carbon fiber.
 
-![Three radios side by side: walnut with amber VU meters and a cyan analyzer, carbon fiber with blue synthwave meters and a pink synthwave analyzer, its units standing on feet, and the vintage wooden table radio with amber meters and a rainbow analyzer](docs/screenshots/themes.png)
+![Three radios side by side, each with VU meters, a spectrum analyzer and an equalizer: the vintage wooden table radio with cream meters and a green analyzer, the modern radio in brushed black with dark meters and a teal analyzer, and in carbon fiber with white meters and a green analyzer](docs/screenshots/themes.png)
 
 <table>
   <tr>
