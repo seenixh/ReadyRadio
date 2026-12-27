@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/db1c575f-2e01-4e6c-a35d-f75d1dc888a7
     <td><b>Visualizer.</b> projectM's Milkdrop presets, in place of the album art or spread across the whole radio.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/forecast.png" alt="The radio on a weather station, with the forecast beside it: the temperature and conditions, the full moon, and the next five days"></td>
+    <td width="50%"><img src="docs/screenshots/forecast.png" alt="The radio on a weather station, with the forecast in place of the album art: a wind alert, the temperature and conditions, the moon's phase, and the days ahead"></td>
     <td width="50%"><img src="docs/screenshots/presets.png" alt="The modern radio with preset numbers 1 to 50 on its screen"></td>
   </tr>
   <tr>
